@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-08-08 (macOS build 9)
+
+### Added
+
+- **Full-height popup.** The ⌘⌥V popup's item list now grows to fill the
+  screen's visible height instead of capping at 360pt, so a whole page of
+  history shows without scrolling. The list only scrolls again when a large
+  "items per page" setting meets a short screen.
+- **Popup position setting.** Settings > Appearance can now pin the
+  hotkey-summoned popup to a screen corner (top/bottom × left/right) instead
+  of opening at the mouse pointer. The menu-bar popup still drops down from
+  its icon.
+- **Text and icon size settings.** Settings > Appearance adds sliders for the
+  popup's item text size (10–16pt) and the leading source-app icon size
+  (14–32pt), mirrored live in the appearance preview.
+
 ## [1.2.1] - 2026-07-29 (macOS build 8)
 
 ### Added
