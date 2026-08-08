@@ -1,0 +1,155 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.2.1] - 2026-07-29 (macOS build 8)
+
+### Added
+
+- **"Show app icons" toggle** in Settings > Appearance. Turning it off drops
+  the leading source-app icon from every popup row for a more compact list.
+
+### Fixed
+
+- **`ExtendoCore` builds for iOS again.** `CloudSyncEngine.isCloudKitEntitled`
+  called `SecTaskCreateFromSelf` / `SecTaskCopyValueForEntitlement`, which are
+  macOS-only — `SecTask.h` ships in no iOS SDK — so the package failed to
+  compile for iOS at all, breaking the companion app's build. The check is now
+  `#if os(macOS)`-guarded. Regression from 1.2.0.
+- **The ⌘⌥V popup no longer clips its own contents.** The footer hint row
+  (keyboard hints + item count + pager) could exceed the popup's fixed 440pt
+  width; SwiftUI centres oversized content inside a fixed frame, so the clip
+  shape sliced both edges — cutting the row icons off the left and the pager
+  off the right. The footer now sheds hints until it fits. This showed up
+  "sometimes" because it took more than one page of history to push the row
+  over the limit.
+
+## [1.2.0] - 2026-07-25 (macOS build 7)
+
+### Added
+
+- **Popup themes.** A set of theme presets for the ⌘⌥V popup, selectable
+  from the expanded Appearance section in Settings.
+- **Custom colors.** A colour picker for building your own popup palette
+  when none of the presets fit.
+- **Pagination** in the popup, so long histories page instead of
+  producing one unbounded list.
+- **Popup item metadata** shown alongside each entry.
+
+### Changed
+
+- The sync, crypto, and model layer (`CloudSyncEngine`, `CryptoVault`,
+  `SyncRecord`, `ContentSensitivity`, and friends) is now also exposed as
+  a standalone `ExtendoCore` Swift package. The app target still compiles
+  those sources directly and does not depend on the package.
+
+### Fixed
+
+- **Builds without an Apple Developer team no longer crash on launch.**
+  `CKContainer(identifier:)` traps rather than throwing when the
+  `com.apple.developer.icloud-services` entitlement is absent, which took
+  down the app at `applicationDidFinishLaunching`. Such builds now start
+  normally with cloud sync disabled; entitled builds are unaffected. This
+  also unblocked CI, which had been failing on every run since 2026-05-19.
+- DMG installer window: removed duplicated icon labels, corrected the
+  background for the title bar inset, and added a Retina asset.
+
+## [1.1.1] - 2026-05-18 (macOS build 5, iOS build 5)
+
+### Added
+
+- **Push-based iCloud sync.** Both the Mac and iOS apps now register a
+  silent `CKDatabaseSubscription` and listen for remote notifications, so
+  a copy on one device wakes the others within a few seconds instead of
+  waiting for the user to pull-to-refresh or relaunch.
+- **iOS multiselect.** Tap the new check button in the top bar to enter
+  selection mode, pick any number of items (or "All"), then hide or
+  delete them in one batch from the bottom toolbar.
+- **"Wipe iCloud history" action** on both platforms — Settings →
+  Advanced on macOS, the About sheet on iOS. Deletes the
+  `ClipboardHistory` zone in your private iCloud database and clears
+  the local cache. Handy after a desync or for clearing test data
+  before a demo.
+- About sheet on iOS is reachable from the toolbar info button.
+
+### Removed
+
+- **Widget extension + lock-screen Live Activity.** The
+  `extendo-widgets.appex` target, `LiveActivityCoordinator`, and the
+  "Pin to Lock Screen" card on the iOS About sheet are all gone in
+  1.1.1. Live Activities + Dynamic Island + Home Screen widgets are
+  deferred to a later release; the design notes live in
+  `docs/ROADMAP.md` so they don't get lost.
+
+### Fixed
+
+- Sync settings pane on macOS no longer perma-shows "Checking…" /
+  Container "(unknown)" / "Never" when sync is actually working. Was
+  caused by `NSApp.delegate as? AppDelegate` returning nil under
+  `@NSApplicationDelegateAdaptor` + the SwiftUI Settings scene; now uses
+  a direct `AppDelegate.shared` handle.
+- Records can no longer silently fail to decode on devices without
+  iCloud Keychain. Clipboard payload moved from
+  `CKRecord.encryptedValues` (which requires iCloud Keychain on every
+  device) to plain CKRecord fields. Records written by 1.1.0 still
+  decode via a fallback path.
+- Sync decode/fetch/upload errors now log in Release builds, not just
+  Debug, so this class of bug is no longer invisible in App Store
+  builds.
+
+### Submission notes
+
+- `aps-environment` is now `production` in both `extendo.entitlements`
+  and `extendo-ios.entitlements`. Silent pushes route through the
+  production APNs gateway in both archived builds. Local Debug runs
+  no longer receive silent pushes — manual fetch still works.
+- `ITSAppUsesNonExemptEncryption=false` is declared on both
+  `extendo/Info.plist` and `extendo-ios/Info.plist`. CryptoKit
+  AES-GCM use qualifies for the exemption (no proprietary crypto
+  ships in the binary), so App Store Connect won't surface the
+  encryption questionnaire on upload.
+
+## [1.1.0] - 2026-05-15 (macOS build 4)
+
+### Removed
+
+- Auto-paste-on-selection. Picking an item from the popup now copies it
+  to the system clipboard; press ⌘V to paste, as in any standard
+  clipboard manager.
+- Popup caret anchoring. The popup now anchors at the mouse cursor.
+- Accessibility permission prompt and "Enable Accessibility…" menu item.
+
+### Why
+
+Apple App Store guideline 2.4.5 does not permit using the Accessibility
+framework for non-accessibility features. The previous build used it for
+auto-paste (synthesizing Cmd+V) and caret-anchored positioning, which
+caused the Mac App Store review to reject build 2. Both features are now
+gone and the app no longer requests Accessibility permission.
+
+## [0.1.0] - 2025-01-30
+
+### Added
+
+- Initial release of extendo
+- Clipboard history tracking for the last 5 text items
+- Global keyboard shortcuts (Cmd+Option+1 through Cmd+Option+5) for quick pasting
+- Menu bar interface for viewing and managing clipboard history
+- Settings window for customizing keyboard shortcuts
+- Localization support (English)
+- Smart deduplication - existing items move to top instead of creating duplicates
+- Individual item removal from history
+- Clear all history option
+- Automatic accessibility permission prompting
+- DMG installer with drag-to-Applications workflow
+
+### Technical
+
+- Clipboard monitoring via NSPasteboard polling (0.5s interval)
+- Global hotkeys via CGEvent tap
+- Simulated paste via CGEvent keyboard events
+- Menu bar only app (no dock icon) via LSUIElement
+- macOS 12.0+ support

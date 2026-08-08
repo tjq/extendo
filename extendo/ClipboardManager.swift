@@ -1,0 +1,534 @@
+#if os(macOS)
+import Cocoa
+
+extension Notification.Name {
+    static let clipboardDidChange = Notification.Name("clipboardDidChange")
+    static let clipboardItemSet = Notification.Name("clipboardItemSet")
+}
+
+/// Captures the user's clipboard history, persists it across launches, and
+/// pastes items back into the focused app on demand.
+class ClipboardManager {
+    private(set) var items: [ClipboardItem] = []
+    private var lastChangeCount: Int
+    private var pollTimer: Timer?
+
+    /// Set to true to skip ingesting the *next* pasteboard change. Used by the
+    /// "Skip next copy" status-bar shortcut so users can copy a one-off
+    /// password or token without it being recorded.
+    private var skipNextChange: Bool = false
+
+    /// Directory under Application Support where the manager persists history
+    /// metadata and any large blobs (e.g. images) referenced by items.
+    private let storageDirectory: URL?
+    private let historyFileURL: URL?
+    let blobDirectory: URL?
+
+    /// Optional cloud sync engine. Set by `AppDelegate` after construction;
+    /// when present, local mutations are mirrored to CloudKit and remote
+    /// mutations are applied via `applyRemoteUpsert` / `applyRemoteDelete`.
+    var syncEngine: CloudSyncEngine?
+
+    private let settings: SettingsManager
+
+    /// Watches the storage *directory* rather than `history.json` itself: every
+    /// writer (us and the `extendo` CLI) replaces the file via temp+rename,
+    /// which swaps the inode out from under a file-level watcher. The
+    /// directory's descriptor survives the rename.
+    private var storageWatcher: DispatchSourceFileSystemObject?
+
+    /// Debounces the burst of directory events a single temp+rename produces so
+    /// we read the file once, after it has settled.
+    private var reloadWorkItem: DispatchWorkItem?
+
+    /// The exact bytes last read from or written to `history.json`. Lets the
+    /// watcher recognise — and ignore — the events caused by our own writes.
+    private var lastKnownData: Data?
+
+    init(settings: SettingsManager = .shared, storageDirectory: URL? = ClipboardManager.defaultStorageDirectory()) {
+        self.settings = settings
+        self.storageDirectory = storageDirectory
+        self.historyFileURL = storageDirectory?.appendingPathComponent("history.json")
+        self.blobDirectory = storageDirectory?.appendingPathComponent("blobs", isDirectory: true)
+        self.lastChangeCount = NSPasteboard.general.changeCount
+
+        loadFromDisk()
+        startMonitoring()
+
+        capChangeObserver = NotificationCenter.default.addObserver(
+            forName: .historyCapDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.handleHistoryCapChanged()
+        }
+
+        monitoringObserver = NotificationCenter.default.addObserver(
+            forName: .monitoringStateDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.handleMonitoringStateChanged()
+        }
+
+        pollIntervalObserver = NotificationCenter.default.addObserver(
+            forName: .pollIntervalDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.handlePollIntervalChanged()
+        }
+
+        startWatchingStorageDirectory()
+    }
+
+    private var capChangeObserver: NSObjectProtocol?
+    private var monitoringObserver: NSObjectProtocol?
+    private var pollIntervalObserver: NSObjectProtocol?
+
+    deinit {
+        stopMonitoring()
+        reloadWorkItem?.cancel()
+        storageWatcher?.cancel()
+        for observer in [capChangeObserver, monitoringObserver, pollIntervalObserver].compactMap({ $0 }) {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    private func handleHistoryCapChanged() {
+        let removedIDs = trimToMaxCount()
+        persistToDisk()
+        NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
+        for removedID in removedIDs {
+            syncEngine?.scheduleTombstone(removedID)
+        }
+    }
+
+    private func handleMonitoringStateChanged() {
+        if settings.isMonitoringEnabled {
+            // Resync the change count so anything copied while monitoring was
+            // off doesn't get ingested the moment we re-enable.
+            lastChangeCount = NSPasteboard.general.changeCount
+            startMonitoring()
+        } else {
+            stopMonitoring()
+        }
+    }
+
+    private func handlePollIntervalChanged() {
+        guard settings.isMonitoringEnabled else { return }
+        startMonitoring()
+    }
+
+    // MARK: - Backwards-compatible string view
+
+    /// Plain-text view of the history, used by code paths that only know about
+    /// strings (menus, simple shortcut paste). Non-text items are surfaced via
+    /// their display label so they still appear in numeric paste shortcuts.
+    var history: [String] {
+        return items.map { $0.displayText }
+    }
+
+    /// True if there's any item (pinned or unpinned) in history. Cheap shortcut
+    /// for menu / popup logic.
+    var isEmpty: Bool { items.isEmpty }
+
+    // MARK: - Polling
+
+    private func startMonitoring() {
+        stopMonitoring()
+        guard settings.isMonitoringEnabled else { return }
+        let interval = settings.clipboardCheckInterval
+        pollTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+            self?.checkForChanges()
+        }
+    }
+
+    private func stopMonitoring() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+    }
+
+    private func checkForChanges() {
+        let pasteboard = NSPasteboard.general
+        let currentChangeCount = pasteboard.changeCount
+
+        guard currentChangeCount != lastChangeCount else { return }
+        lastChangeCount = currentChangeCount
+
+        // One-shot ignore for the "Skip next copy" status-bar shortcut.
+        if skipNextChange {
+            skipNextChange = false
+            return
+        }
+
+        let sourceBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+
+        // Skip sensitive / ignored apps before we even allocate any data.
+        if ClipboardItem.pasteboardShouldBeIgnored(
+            pasteboard,
+            ignoredBundleIdentifiers: settings.ignoredBundleIdentifiers,
+            sourceBundleIdentifier: sourceBundle
+        ) {
+            return
+        }
+
+        guard let item = ClipboardItem.snapshot(
+            from: pasteboard,
+            sourceBundleIdentifier: sourceBundle,
+            blobDirectory: blobDirectory
+        ) else { return }
+
+        ingest(item)
+    }
+
+    /// Tell the manager to drop the very next pasteboard change instead of
+    /// recording it. Idempotent — repeated calls before a change happens just
+    /// keep the flag set.
+    func ignoreNextCopy() {
+        skipNextChange = true
+    }
+
+    /// Whether an "ignore next copy" request is pending (for menu state).
+    var isIgnoringNextCopy: Bool { skipNextChange }
+
+    /// Insert a captured item into history with dedup, pinning, and trim rules.
+    private func ingest(_ item: ClipboardItem) {
+        let signature = contentSignature(for: item)
+
+        // Look for an existing non-pinned item with the same content; if found,
+        // refresh its timestamp and move it to the top of the unpinned section.
+        let uploadedItem: ClipboardItem
+        if let existingIndex = items.firstIndex(where: { contentSignature(for: $0) == signature && !$0.isPinned }) {
+            var existing = items.remove(at: existingIndex)
+            existing.createdAt = Date()
+            insertUnpinnedAtTop(existing)
+            uploadedItem = existing
+        } else if let existing = items.first(where: { contentSignature(for: $0) == signature && $0.isPinned }) {
+            // Already pinned: skip — no need to duplicate.
+            // Still re-upload the pinned version so a remote unpinned copy
+            // doesn't out-vote it.
+            syncEngine?.scheduleUpload(existing)
+            return
+        } else {
+            insertUnpinnedAtTop(item)
+            uploadedItem = item
+        }
+
+        let removedIDs = trimToMaxCount()
+        persistToDisk()
+        NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
+
+        syncEngine?.scheduleUpload(uploadedItem)
+        for removedID in removedIDs {
+            syncEngine?.scheduleTombstone(removedID)
+        }
+    }
+
+    private func insertUnpinnedAtTop(_ item: ClipboardItem) {
+        let firstUnpinned = items.firstIndex(where: { !$0.isPinned }) ?? items.count
+        items.insert(item, at: firstUnpinned)
+    }
+
+    private func contentSignature(for item: ClipboardItem) -> String {
+        // Use type+payload-hash pairs as the dedup key. We can't simply compare
+        // displayText because two different items can share the same text but
+        // different RTF formatting, and vice versa.
+        return item.representations
+            .map { rep in
+                let payloadHash: Int
+                switch rep.payload {
+                case .inline(let d): payloadHash = d.hashValue
+                case .external(let p): payloadHash = p.hashValue
+                }
+                return "\(rep.type)#\(payloadHash)"
+            }
+            .joined(separator: "|")
+    }
+
+    @discardableResult
+    private func trimToMaxCount() -> [UUID] {
+        let max = settings.maxHistoryCount
+        // Pinned items never count toward the cap.
+        let unpinnedCount = items.filter { !$0.isPinned }.count
+        guard unpinnedCount > max else { return [] }
+
+        var toRemove = unpinnedCount - max
+        var removedIDs: [UUID] = []
+        // Drop oldest unpinned items first (they live at the end of the array).
+        var idx = items.count - 1
+        while toRemove > 0 && idx >= 0 {
+            if !items[idx].isPinned {
+                let removed = items.remove(at: idx)
+                deleteBlobs(for: removed)
+                removedIDs.append(removed.id)
+                toRemove -= 1
+            }
+            idx -= 1
+        }
+        return removedIDs
+    }
+
+    // MARK: - Pasting
+
+    /// Set the system pasteboard to the item at `index` so the user can paste
+    /// it with Cmd+V. Posts `.clipboardItemSet` for UI feedback.
+    ///
+    /// - Parameter asPlainText: When true, only the plain-text representation
+    ///   is written to the pasteboard, dropping any RTF/HTML/image data.
+    func pasteItem(at index: Int, asPlainText: Bool = false) {
+        guard index >= 0 && index < items.count else { return }
+        let item = items[index]
+        let pasteboard = NSPasteboard.general
+
+        if asPlainText {
+            pasteboard.clearContents()
+            pasteboard.declareTypes([.string], owner: nil)
+            pasteboard.setString(item.displayText, forType: .string)
+        } else {
+            item.write(to: pasteboard, blobDirectory: blobDirectory)
+        }
+        lastChangeCount = pasteboard.changeCount
+
+        // Deliberately leave the item where it is: the ⌘⌥N shortcuts and menu
+        // labels are index-based, so reordering here would remap every number
+        // the moment one is used.
+        NotificationCenter.default.post(name: .clipboardItemSet, object: item.displayText)
+    }
+
+    // MARK: - Mutations
+
+    /// Wipe history. Pinned items are preserved.
+    func clearHistory() {
+        let kept = items.filter { $0.isPinned }
+        let removed = items.filter { !$0.isPinned }
+        items = kept
+        removed.forEach { deleteBlobs(for: $0) }
+        persistToDisk()
+        NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
+        for r in removed {
+            syncEngine?.scheduleTombstone(r.id)
+        }
+    }
+
+    /// Wipe history *including* pinned items. The destructive variant — the
+    /// menu confirms before calling this.
+    func clearAll() {
+        let removed = items
+        items = []
+        removed.forEach { deleteBlobs(for: $0) }
+        persistToDisk()
+        NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
+        for r in removed {
+            syncEngine?.scheduleTombstone(r.id)
+        }
+    }
+
+    func removeItem(at index: Int) {
+        guard index >= 0 && index < items.count else { return }
+        let removed = items.remove(at: index)
+        deleteBlobs(for: removed)
+        persistToDisk()
+        NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
+        syncEngine?.scheduleTombstone(removed.id)
+    }
+
+    /// Flip the pinned state of the item at `index`. Pinned items bubble to
+    /// the top section; unpinned ones drop into the recency-ordered section.
+    func togglePin(at index: Int) {
+        guard index >= 0 && index < items.count else { return }
+        var item = items.remove(at: index)
+        item.isPinned.toggle()
+
+        if item.isPinned {
+            // Insert at end of pinned section.
+            let insertAt = items.firstIndex(where: { !$0.isPinned }) ?? items.count
+            items.insert(item, at: insertAt)
+        } else {
+            insertUnpinnedAtTop(item)
+        }
+
+        persistToDisk()
+        NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
+        syncEngine?.schedulePinChange(item)
+    }
+
+    // MARK: - Remote-apply (cloud sync)
+
+    /// Look up an item by ID. The sync engine uses this to fetch the current
+    /// state of an item before encoding it for upload.
+    func item(withID id: UUID) -> ClipboardItem? {
+        items.first(where: { $0.id == id })
+    }
+
+    /// Apply an item received from a remote device (the iOS companion).
+    /// Skips the sync engine so we don't bounce it back, and inserts/updates
+    /// in place by ID — content-signature dedup is left to the originating
+    /// device.
+    func applyRemoteUpsert(_ item: ClipboardItem) {
+        if let existingIndex = items.firstIndex(where: { $0.id == item.id }) {
+            // Replace in place; preserve the existing position so a remote
+            // pin flap doesn't reshuffle the list under the user.
+            items[existingIndex] = item
+        } else {
+            // New from remote: insert into the recency-ordered section by
+            // createdAt so older items don't suddenly jump to the top.
+            insertByCreatedAt(item)
+            trimToMaxCount()
+        }
+        persistToDisk()
+        NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
+    }
+
+    /// Apply a remote delete. Skips the sync engine.
+    func applyRemoteDelete(itemID: UUID) {
+        guard let idx = items.firstIndex(where: { $0.id == itemID }) else { return }
+        let removed = items.remove(at: idx)
+        deleteBlobs(for: removed)
+        persistToDisk()
+        NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
+    }
+
+    private func insertByCreatedAt(_ item: ClipboardItem) {
+        // Place inside the right section (pinned vs unpinned), at the
+        // position that keeps the section sorted newest-first.
+        let section: (ClipboardItem) -> Bool = item.isPinned
+            ? { $0.isPinned }
+            : { !$0.isPinned }
+        var insertAt = items.count
+        for (i, candidate) in items.enumerated() {
+            guard section(candidate) else { continue }
+            if item.createdAt > candidate.createdAt {
+                insertAt = i
+                break
+            }
+        }
+        if !item.isPinned {
+            // Make sure we don't land above the pinned section.
+            let firstUnpinned = items.firstIndex(where: { !$0.isPinned }) ?? items.count
+            insertAt = max(insertAt, firstUnpinned)
+        }
+        items.insert(item, at: insertAt)
+    }
+
+    // MARK: - Persistence
+
+    static func defaultStorageDirectory() -> URL? {
+        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        let dir = appSupport.appendingPathComponent("extendo", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func loadFromDisk() {
+        guard let url = historyFileURL,
+              let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode([ClipboardItem].self, from: data) else {
+            return
+        }
+        items = decoded
+        lastKnownData = data
+    }
+
+    private func persistToDisk() {
+        guard let url = historyFileURL else { return }
+        do {
+            let data = try JSONEncoder().encode(items)
+            try data.write(to: url, options: .atomic)
+            lastKnownData = data
+        } catch {
+            #if DEBUG
+            NSLog("[extendo] failed to persist history: \(error)")
+            #endif
+        }
+    }
+
+    // MARK: - External edits (extendo CLI)
+
+    /// Start watching the storage directory so edits made by another process —
+    /// the `extendo` CLI toggling a pin or deleting an item — are picked up
+    /// instead of being clobbered by our next `persistToDisk`.
+    private func startWatchingStorageDirectory() {
+        guard let directory = storageDirectory else { return }
+
+        let descriptor = open(directory.path, O_EVTONLY)
+        guard descriptor >= 0 else {
+            NSLog("[extendo] failed to watch storage directory: errno \(errno)")
+            return
+        }
+
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: descriptor,
+            eventMask: .write,
+            queue: .main
+        )
+        source.setEventHandler { [weak self] in
+            self?.scheduleExternalReload()
+        }
+        source.setCancelHandler {
+            close(descriptor)
+        }
+        source.resume()
+        storageWatcher = source
+    }
+
+    /// Coalesce a burst of directory events (temp file created, renamed into
+    /// place, temp file removed) into a single read once things settle.
+    private func scheduleExternalReload() {
+        reloadWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.reloadIfChangedExternally()
+        }
+        reloadWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: work)
+    }
+
+    private func reloadIfChangedExternally() {
+        guard let url = historyFileURL,
+              let data = try? Data(contentsOf: url) else { return }
+
+        // Our own writes land here too; the bytes we recorded identify them.
+        guard data != lastKnownData else { return }
+
+        do {
+            let decoded = try JSONDecoder().decode([ClipboardItem].self, from: data)
+            items = decoded
+            lastKnownData = data
+            NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
+        } catch {
+            // Keep the current history: a torn read of a half-written file must
+            // not wipe it. The write that completes it fires another event.
+            NSLog("[extendo] failed to decode externally modified history: \(error)")
+        }
+    }
+
+    private func deleteBlobs(for item: ClipboardItem) {
+        guard let blobDirectory = blobDirectory else { return }
+        // Each item's external blobs live in a folder named after its UUID.
+        let dir = blobDirectory.appendingPathComponent(item.id.uuidString, isDirectory: true)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    // MARK: - Debug / screenshot hooks
+
+    #if DEBUG
+    func setHistory(_ items: [String]) {
+        self.items = items.map { string in
+            let data = Data(string.utf8)
+            let rep = ClipboardItem.Representation(
+                type: NSPasteboard.PasteboardType.string.rawValue,
+                payload: .inline(data)
+            )
+            return ClipboardItem(representations: [rep])
+        }
+        NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
+    }
+
+    func stopPolling() {
+        stopMonitoring()
+    }
+    #endif
+}
+#endif // os(macOS)

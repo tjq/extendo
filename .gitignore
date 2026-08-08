@@ -1,0 +1,57 @@
+# Xcode
+build/
+DerivedData/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+
+# Xcode state
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Archives
+*.xcarchive
+
+# Test results
+*.xcresult
+TestResults/
+
+# Release artifacts
+release/
+
+# MCP cache (Playwright)
+.playwright-mcp/
+
+# Xcode backup project files
+*.pbxproj.bak
+
+# Claude Code local settings and skill packs
+.claude/
+.agents/
+agent/
+
+# Local working notes — kept on disk for agent sessions, versioned in the
+# private extendo-meta repo (docs/), not published here.
+CLAUDE.md
+docs/
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Local environment (signing secrets, e.g. DEVELOPMENT_TEAM). `source .env`.
+.env
+.env.local
+.vercel

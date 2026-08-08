@@ -1,0 +1,476 @@
+import Foundation
+import Combine
+
+public struct KeyboardShortcut: Codable, Equatable {
+    public var keyCode: Int64
+    public var keyName: String
+
+    public init(keyCode: Int64, keyName: String) {
+        self.keyCode = keyCode
+        self.keyName = keyName
+    }
+
+    public static let defaultShortcuts: [KeyboardShortcut] = [
+        KeyboardShortcut(keyCode: 18, keyName: "1"),
+        KeyboardShortcut(keyCode: 19, keyName: "2"),
+        KeyboardShortcut(keyCode: 20, keyName: "3"),
+        KeyboardShortcut(keyCode: 21, keyName: "4"),
+        KeyboardShortcut(keyCode: 23, keyName: "5"),
+        KeyboardShortcut(keyCode: 22, keyName: "6"),
+        KeyboardShortcut(keyCode: 26, keyName: "7"),
+        KeyboardShortcut(keyCode: 28, keyName: "8"),
+        KeyboardShortcut(keyCode: 25, keyName: "9"),
+        KeyboardShortcut(keyCode: 29, keyName: "0"),
+    ]
+
+    public static let defaultPopupShortcut = KeyboardShortcut(keyCode: 9, keyName: "V")
+}
+
+public class SettingsManager: ObservableObject {
+    public static let shared = SettingsManager()
+
+    private let shortcutsKey = "clipboardShortcuts"
+    private let popupShortcutKey = "popupShortcut"
+    private let maxHistoryCountKey = "maxHistoryCount"
+    private let ignoredBundleIdentifiersKey = "ignoredBundleIdentifiers"
+    private let isMonitoringEnabledKey = "isMonitoringEnabled"
+    private let clipboardCheckIntervalKey = "clipboardCheckInterval"
+    private let isCloudSyncEnabledKey = "isCloudSyncEnabled"
+    private let syncSensitiveItemsKey = "syncSensitiveItems"
+    private let e2eeKeyFingerprintKey = "e2ee.fingerprint"
+    private let deviceIDKey = "deviceID"
+    private let popupThemePresetKey = "popupThemePreset"
+    private let popupCustomColorHexKey = "popupCustomColorHex"
+    private let popupRoundedCornersKey = "popupRoundedCorners"
+    private let popupHighlightColorHexKey = "popupHighlightColorHex"
+    private let popupTextColorHexKey = "popupTextColorHex"
+    private let popupShowsRichTextKey = "popupShowsRichText"
+    private let popupShowsSourceIconsKey = "popupShowsSourceIcons"
+    private let popupPageSizeKey = "popupPageSize"
+
+    public static let defaultMaxHistoryCount = 200
+    public static let minHistoryCount = 5
+    public static let maxAllowedHistoryCount = 1000
+
+    public static let defaultPopupPageSize = 10
+    public static let minPopupPageSize = 5
+    public static let maxPopupPageSize = 20
+
+    public static let defaultClipboardCheckInterval: Double = 0.5
+    public static let minClipboardCheckInterval: Double = 0.1
+    public static let maxClipboardCheckInterval: Double = 5.0
+
+    public static let defaultPopupCustomColorHex = "#28303E"
+
+    @Published public var shortcuts: [KeyboardShortcut] {
+        didSet {
+            saveShortcuts()
+            NotificationCenter.default.post(name: .shortcutsDidChange, object: nil)
+        }
+    }
+
+    @Published public var popupShortcut: KeyboardShortcut? {
+        didSet {
+            savePopupShortcut()
+            NotificationCenter.default.post(name: .shortcutsDidChange, object: nil)
+        }
+    }
+
+    /// Maximum number of *unpinned* clipboard items kept in history. Pinned
+    /// items are kept regardless of this cap.
+    @Published public var maxHistoryCount: Int {
+        didSet {
+            // Clamp to the allowed range so a corrupt write can't poison things.
+            let clamped = max(Self.minHistoryCount, min(Self.maxAllowedHistoryCount, maxHistoryCount))
+            if clamped != maxHistoryCount {
+                maxHistoryCount = clamped
+                return
+            }
+            UserDefaults.standard.set(maxHistoryCount, forKey: maxHistoryCountKey)
+            NotificationCenter.default.post(name: .historyCapDidChange, object: nil)
+        }
+    }
+
+    /// How many history items the quick-access popup shows per page. The rest
+    /// of the history stays reachable by paging with the ←/→ arrow keys.
+    @Published public var popupPageSize: Int {
+        didSet {
+            let clamped = max(Self.minPopupPageSize, min(Self.maxPopupPageSize, popupPageSize))
+            if clamped != popupPageSize {
+                popupPageSize = clamped
+                return
+            }
+            UserDefaults.standard.set(popupPageSize, forKey: popupPageSizeKey)
+        }
+    }
+
+    /// Bundle identifiers of apps whose clipboard activity should be ignored.
+    @Published public var ignoredBundleIdentifiers: Set<String> {
+        didSet {
+            UserDefaults.standard.set(Array(ignoredBundleIdentifiers), forKey: ignoredBundleIdentifiersKey)
+        }
+    }
+
+    /// When false, the clipboard manager stops capturing new items. Existing
+    /// history (and the menu / popup) still works normally.
+    @Published public var isMonitoringEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isMonitoringEnabled, forKey: isMonitoringEnabledKey)
+            NotificationCenter.default.post(name: .monitoringStateDidChange, object: nil)
+        }
+    }
+
+    /// How often (in seconds) to poll the system pasteboard for changes.
+    @Published public var clipboardCheckInterval: Double {
+        didSet {
+            let clamped = max(Self.minClipboardCheckInterval, min(Self.maxClipboardCheckInterval, clipboardCheckInterval))
+            if clamped != clipboardCheckInterval {
+                clipboardCheckInterval = clamped
+                return
+            }
+            UserDefaults.standard.set(clipboardCheckInterval, forKey: clipboardCheckIntervalKey)
+            NotificationCenter.default.post(name: .pollIntervalDidChange, object: nil)
+        }
+    }
+
+    /// Opt-in iCloud sync. Items live in the user's iCloud private database
+    /// and are always sealed with the app-managed primary key in
+    /// `CryptoVault` before upload — CloudKit only ever sees ciphertext.
+    /// Lose every paired device and the history is unrecoverable.
+    @Published public var isCloudSyncEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isCloudSyncEnabled, forKey: isCloudSyncEnabledKey)
+            NotificationCenter.default.post(name: .cloudSyncStateDidChange, object: nil)
+        }
+    }
+
+    /// When false (default), items whose content matches a `ContentSensitivity`
+    /// heuristic — credit cards, API keys, TOTP, etc. — are kept local only.
+    /// True is "trust the user knows what they're copying."
+    @Published public var syncSensitiveItems: Bool {
+        didSet {
+            UserDefaults.standard.set(syncSensitiveItems, forKey: syncSensitiveItemsKey)
+        }
+    }
+
+    /// UI mirror of the active primary-key fingerprint — purely for display
+    /// so the Sync settings pane can show "Key fingerprint: …" without
+    /// reaching into the Keychain on every redraw. Source of truth for the
+    /// actual key material is `CryptoVault`. `nil` means "no key has been
+    /// established on this device yet" (Mac generates one automatically
+    /// when sync is enabled; iPhone receives one via pairing).
+    @Published public var e2eeKeyFingerprint: String? {
+        didSet {
+            if let value = e2eeKeyFingerprint {
+                UserDefaults.standard.set(value, forKey: e2eeKeyFingerprintKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: e2eeKeyFingerprintKey)
+            }
+        }
+    }
+
+    /// Visual style of the quick-access popup. The popup view observes this
+    /// directly, so changes apply live — even while the popup is open.
+    @Published public var popupThemePreset: PopupThemePreset {
+        didSet {
+            UserDefaults.standard.set(popupThemePreset.rawValue, forKey: popupThemePresetKey)
+        }
+    }
+
+    /// Background color ("#RRGGBB") used when `popupThemePreset` is `.custom`.
+    @Published public var popupCustomColorHex: String {
+        didSet {
+            // Only persist parseable values so a bad write can't wedge the UI.
+            guard PopupColorHex.components(from: popupCustomColorHex) != nil else {
+                popupCustomColorHex = oldValue
+                return
+            }
+            UserDefaults.standard.set(popupCustomColorHex, forKey: popupCustomColorHexKey)
+        }
+    }
+
+    /// Rounded (default) vs. square popup corners.
+    @Published public var popupRoundedCorners: Bool {
+        didSet {
+            UserDefaults.standard.set(popupRoundedCorners, forKey: popupRoundedCornersKey)
+        }
+    }
+
+    /// Selected-row background ("#RRGGBBAA"); nil = accent-based default.
+    @Published public var popupHighlightColorHex: String? {
+        didSet {
+            if let value = popupHighlightColorHex {
+                guard PopupColorHex.components(from: value) != nil else {
+                    popupHighlightColorHex = oldValue
+                    return
+                }
+                UserDefaults.standard.set(value, forKey: popupHighlightColorHexKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: popupHighlightColorHexKey)
+            }
+        }
+    }
+
+    /// Item text color ("#RRGGBB"); nil = adapts to the popup style.
+    @Published public var popupTextColorHex: String? {
+        didSet {
+            if let value = popupTextColorHex {
+                guard PopupColorHex.components(from: value) != nil else {
+                    popupTextColorHex = oldValue
+                    return
+                }
+                UserDefaults.standard.set(value, forKey: popupTextColorHexKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: popupTextColorHexKey)
+            }
+        }
+    }
+
+    /// When false, rich-text items render as plain text in the popup.
+    @Published public var popupShowsRichText: Bool {
+        didSet {
+            UserDefaults.standard.set(popupShowsRichText, forKey: popupShowsRichTextKey)
+        }
+    }
+
+    /// When false, the popup hides each row's leading source-app icon for a
+    /// more compact list.
+    @Published public var popupShowsSourceIcons: Bool {
+        didSet {
+            UserDefaults.standard.set(popupShowsSourceIcons, forKey: popupShowsSourceIconsKey)
+        }
+    }
+
+    /// Stable identifier for this Mac, persisted across launches. Used so a
+    /// receiving iOS device can label items "from your MacBook" without
+    /// CloudKit telling it which device pushed.
+    public let deviceID: String
+
+    private init() {
+        shortcuts = SettingsManager.loadShortcuts()
+        popupShortcut = SettingsManager.loadPopupShortcut()
+        maxHistoryCount = SettingsManager.loadMaxHistoryCount()
+        popupPageSize = SettingsManager.loadPopupPageSize()
+        ignoredBundleIdentifiers = SettingsManager.loadIgnoredBundleIdentifiers()
+        isMonitoringEnabled = SettingsManager.loadIsMonitoringEnabled()
+        clipboardCheckInterval = SettingsManager.loadClipboardCheckInterval()
+        isCloudSyncEnabled = SettingsManager.loadIsCloudSyncEnabled()
+        syncSensitiveItems = SettingsManager.loadSyncSensitiveItems()
+        e2eeKeyFingerprint = SettingsManager.loadE2EEKeyFingerprint()
+        popupThemePreset = SettingsManager.loadPopupThemePreset()
+        popupCustomColorHex = SettingsManager.loadPopupCustomColorHex()
+        popupRoundedCorners = SettingsManager.loadPopupRoundedCorners()
+        popupHighlightColorHex = SettingsManager.loadOptionalColorHex(forKey: "popupHighlightColorHex")
+        popupTextColorHex = SettingsManager.loadOptionalColorHex(forKey: "popupTextColorHex")
+        popupShowsRichText = SettingsManager.loadPopupShowsRichText()
+        popupShowsSourceIcons = SettingsManager.loadPopupShowsSourceIcons()
+        deviceID = SettingsManager.loadOrSeedDeviceID()
+    }
+
+    private static func loadShortcuts() -> [KeyboardShortcut] {
+        guard let data = UserDefaults.standard.data(forKey: "clipboardShortcuts"),
+              let decoded = try? JSONDecoder().decode([KeyboardShortcut].self, from: data),
+              decoded.count == 10 else {
+            return KeyboardShortcut.defaultShortcuts
+        }
+        return decoded
+    }
+
+    private static func loadPopupShortcut() -> KeyboardShortcut? {
+        if UserDefaults.standard.object(forKey: "popupShortcut") == nil {
+            return KeyboardShortcut.defaultPopupShortcut
+        }
+        guard let data = UserDefaults.standard.data(forKey: "popupShortcut"),
+              let decoded = try? JSONDecoder().decode(KeyboardShortcut.self, from: data) else {
+            return nil
+        }
+        return decoded
+    }
+
+    private static func loadMaxHistoryCount() -> Int {
+        let raw = UserDefaults.standard.object(forKey: "maxHistoryCount") as? Int
+        let value = raw ?? defaultMaxHistoryCount
+        return max(minHistoryCount, min(maxAllowedHistoryCount, value))
+    }
+
+    private static func loadPopupPageSize() -> Int {
+        let raw = UserDefaults.standard.object(forKey: "popupPageSize") as? Int
+        let value = raw ?? defaultPopupPageSize
+        return max(minPopupPageSize, min(maxPopupPageSize, value))
+    }
+
+    private static func loadIgnoredBundleIdentifiers() -> Set<String> {
+        if let stored = UserDefaults.standard.array(forKey: "ignoredBundleIdentifiers") as? [String] {
+            return Set(stored)
+        }
+        // First run — seed with the well-known password-manager defaults.
+        return ClipboardItem.defaultIgnoredBundleIdentifiers
+    }
+
+    private static func loadIsMonitoringEnabled() -> Bool {
+        if UserDefaults.standard.object(forKey: "isMonitoringEnabled") == nil {
+            return true
+        }
+        return UserDefaults.standard.bool(forKey: "isMonitoringEnabled")
+    }
+
+    private static func loadClipboardCheckInterval() -> Double {
+        let raw = UserDefaults.standard.object(forKey: "clipboardCheckInterval") as? Double
+        let value = raw ?? defaultClipboardCheckInterval
+        return max(minClipboardCheckInterval, min(maxClipboardCheckInterval, value))
+    }
+
+    private static func loadIsCloudSyncEnabled() -> Bool {
+        // Default: off. Sync ships secrets off-device by definition; opt-in.
+        return UserDefaults.standard.bool(forKey: "isCloudSyncEnabled")
+    }
+
+    private static func loadSyncSensitiveItems() -> Bool {
+        // Default: off. Heuristically-sensitive items stay local.
+        return UserDefaults.standard.bool(forKey: "syncSensitiveItems")
+    }
+
+    private static func loadE2EEKeyFingerprint() -> String? {
+        return UserDefaults.standard.string(forKey: "e2ee.fingerprint")
+    }
+
+    private static func loadPopupThemePreset() -> PopupThemePreset {
+        guard let raw = UserDefaults.standard.string(forKey: "popupThemePreset"),
+              let preset = PopupThemePreset(rawValue: raw) else {
+            // Liquid Glass by default: real glass material on macOS 26+, a
+            // translucent HUD approximation on older systems. Users who ever
+            // picked a preset keep their choice (it's persisted).
+            return .liquidGlass
+        }
+        return preset
+    }
+
+    private static func loadPopupCustomColorHex() -> String {
+        guard let stored = UserDefaults.standard.string(forKey: "popupCustomColorHex"),
+              PopupColorHex.components(from: stored) != nil else {
+            return defaultPopupCustomColorHex
+        }
+        return stored
+    }
+
+    private static func loadPopupRoundedCorners() -> Bool {
+        if UserDefaults.standard.object(forKey: "popupRoundedCorners") == nil {
+            return true
+        }
+        return UserDefaults.standard.bool(forKey: "popupRoundedCorners")
+    }
+
+    private static func loadOptionalColorHex(forKey key: String) -> String? {
+        guard let stored = UserDefaults.standard.string(forKey: key),
+              PopupColorHex.components(from: stored) != nil else {
+            return nil
+        }
+        return stored
+    }
+
+    private static func loadPopupShowsRichText() -> Bool {
+        if UserDefaults.standard.object(forKey: "popupShowsRichText") == nil {
+            return true
+        }
+        return UserDefaults.standard.bool(forKey: "popupShowsRichText")
+    }
+
+    private static func loadPopupShowsSourceIcons() -> Bool {
+        if UserDefaults.standard.object(forKey: "popupShowsSourceIcons") == nil {
+            return true
+        }
+        return UserDefaults.standard.bool(forKey: "popupShowsSourceIcons")
+    }
+
+    private static func loadOrSeedDeviceID() -> String {
+        if let existing = UserDefaults.standard.string(forKey: "deviceID") {
+            return existing
+        }
+        let new = UUID().uuidString
+        UserDefaults.standard.set(new, forKey: "deviceID")
+        return new
+    }
+
+    private func saveShortcuts() {
+        if let encoded = try? JSONEncoder().encode(shortcuts) {
+            UserDefaults.standard.set(encoded, forKey: shortcutsKey)
+        }
+    }
+
+    private func savePopupShortcut() {
+        if let shortcut = popupShortcut,
+           let encoded = try? JSONEncoder().encode(shortcut) {
+            UserDefaults.standard.set(encoded, forKey: popupShortcutKey)
+        } else {
+            UserDefaults.standard.set(Data(), forKey: popupShortcutKey)
+        }
+    }
+
+    public func resetToDefaults() {
+        shortcuts = KeyboardShortcut.defaultShortcuts
+        popupShortcut = KeyboardShortcut.defaultPopupShortcut
+        maxHistoryCount = Self.defaultMaxHistoryCount
+        popupPageSize = Self.defaultPopupPageSize
+        ignoredBundleIdentifiers = ClipboardItem.defaultIgnoredBundleIdentifiers
+        isMonitoringEnabled = true
+        clipboardCheckInterval = Self.defaultClipboardCheckInterval
+        isCloudSyncEnabled = false
+        syncSensitiveItems = false
+        popupThemePreset = .system
+        popupCustomColorHex = Self.defaultPopupCustomColorHex
+        popupRoundedCorners = true
+        popupHighlightColorHex = nil
+        popupTextColorHex = nil
+        popupShowsRichText = true
+        popupShowsSourceIcons = true
+        // E2EE state is not reset here: the actual key material lives in
+        // CryptoVault (Keychain) and needs an explicit user-confirmed unpair
+        // before deletion. Callers that want a hard reset should call
+        // `CryptoVault.deletePrimaryKey()` and clear `isE2EEEnabled` /
+        // `e2eeKeyFingerprint` themselves.
+        // deviceID is not reset — keeping it stable across resets lets the
+        // iOS app continue to label items from this Mac correctly.
+    }
+
+    public func updateShortcut(at index: Int, keyCode: Int64, keyName: String) {
+        guard index >= 0 && index < shortcuts.count else { return }
+        shortcuts[index] = KeyboardShortcut(keyCode: keyCode, keyName: keyName)
+    }
+
+    public func updatePopupShortcut(keyCode: Int64, keyName: String) {
+        popupShortcut = KeyboardShortcut(keyCode: keyCode, keyName: keyName)
+    }
+
+    public func clearPopupShortcut() {
+        popupShortcut = nil
+    }
+
+    public func getIndexForKeyCode(_ keyCode: Int64) -> Int? {
+        if let popup = popupShortcut, popup.keyCode == keyCode {
+            return nil
+        }
+        return shortcuts.firstIndex(where: { $0.keyCode == keyCode })
+    }
+
+    public func isPopupShortcut(_ keyCode: Int64) -> Bool {
+        return popupShortcut?.keyCode == keyCode
+    }
+
+    public func addIgnoredBundleIdentifier(_ id: String) {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        ignoredBundleIdentifiers.insert(trimmed)
+    }
+
+    public func removeIgnoredBundleIdentifier(_ id: String) {
+        ignoredBundleIdentifiers.remove(id)
+    }
+}
+
+extension Notification.Name {
+    public static let shortcutsDidChange = Notification.Name("shortcutsDidChange")
+    public static let historyCapDidChange = Notification.Name("historyCapDidChange")
+    public static let monitoringStateDidChange = Notification.Name("monitoringStateDidChange")
+    public static let pollIntervalDidChange = Notification.Name("pollIntervalDidChange")
+    public static let cloudSyncStateDidChange = Notification.Name("cloudSyncStateDidChange")
+}

@@ -1,0 +1,290 @@
+import XCTest
+@testable import extendo
+
+final class SettingsManagerTests: XCTestCase {
+
+    var sut: SettingsManager!
+
+    override func setUp() {
+        super.setUp()
+        sut = SettingsManager.shared
+        sut.resetToDefaults()
+    }
+
+    override func tearDown() {
+        sut.resetToDefaults()
+        sut = nil
+        super.tearDown()
+    }
+
+    // MARK: - Default Shortcuts Tests
+
+    func testDefaultShortcutsCount() {
+        XCTAssertEqual(sut.shortcuts.count, 10, "Should have 10 default shortcuts (digits 1-9 and 0)")
+    }
+
+    func testDefaultShortcutKeyCodes() {
+        let expectedKeyCodes: [Int64] = [18, 19, 20, 21, 23, 22, 26, 28, 25, 29]
+
+        for (index, expectedKeyCode) in expectedKeyCodes.enumerated() {
+            XCTAssertEqual(sut.shortcuts[index].keyCode, expectedKeyCode,
+                          "Shortcut \(index) should have keyCode \(expectedKeyCode)")
+        }
+    }
+
+    func testDefaultShortcutKeyNames() {
+        let expectedKeyNames = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
+
+        for (index, expectedKeyName) in expectedKeyNames.enumerated() {
+            XCTAssertEqual(sut.shortcuts[index].keyName, expectedKeyName,
+                          "Shortcut \(index) should have keyName '\(expectedKeyName)'")
+        }
+    }
+
+    // MARK: - Update Shortcut Tests
+
+    func testUpdateShortcut() {
+        sut.updateShortcut(at: 0, keyCode: 0, keyName: "A")
+
+        XCTAssertEqual(sut.shortcuts[0].keyCode, 0)
+        XCTAssertEqual(sut.shortcuts[0].keyName, "A")
+    }
+
+    func testUpdateShortcutAtInvalidIndexDoesNothing() {
+        let originalShortcuts = sut.shortcuts
+
+        sut.updateShortcut(at: -1, keyCode: 99, keyName: "Invalid")
+        sut.updateShortcut(at: 100, keyCode: 99, keyName: "Invalid")
+
+        XCTAssertEqual(sut.shortcuts, originalShortcuts, "Shortcuts should remain unchanged for invalid indices")
+    }
+
+    func testUpdateShortcutAtBoundary() {
+        sut.updateShortcut(at: 9, keyCode: 44, keyName: "J")
+
+        XCTAssertEqual(sut.shortcuts[9].keyCode, 44)
+        XCTAssertEqual(sut.shortcuts[9].keyName, "J")
+    }
+
+    // MARK: - Reset to Defaults Tests
+
+    func testResetToDefaults() {
+        sut.updateShortcut(at: 0, keyCode: 0, keyName: "A")
+        sut.updateShortcut(at: 1, keyCode: 1, keyName: "S")
+
+        sut.resetToDefaults()
+
+        XCTAssertEqual(sut.shortcuts, KeyboardShortcut.defaultShortcuts)
+    }
+
+    // MARK: - Get Index for KeyCode Tests
+
+    func testGetIndexForExistingKeyCode() {
+        let index = sut.getIndexForKeyCode(18) // "1" key
+        XCTAssertEqual(index, 0)
+    }
+
+    func testGetIndexForNonExistingKeyCode() {
+        let index = sut.getIndexForKeyCode(999)
+        XCTAssertNil(index)
+    }
+
+    func testGetIndexForAllDefaultKeyCodes() {
+        let keyCodes: [Int64] = [18, 19, 20, 21, 23, 22, 26, 28, 25, 29]
+
+        for (expectedIndex, keyCode) in keyCodes.enumerated() {
+            let actualIndex = sut.getIndexForKeyCode(keyCode)
+            XCTAssertEqual(actualIndex, expectedIndex, "KeyCode \(keyCode) should be at index \(expectedIndex)")
+        }
+    }
+
+    func testGetIndexAfterUpdate() {
+        sut.updateShortcut(at: 2, keyCode: 99, keyName: "Custom")
+
+        let index = sut.getIndexForKeyCode(99)
+        XCTAssertEqual(index, 2)
+
+        let oldIndex = sut.getIndexForKeyCode(20)
+        XCTAssertNil(oldIndex)
+    }
+
+    // MARK: - Notification Tests
+
+    func testShortcutsChangeNotificationPosted() {
+        let expectation = XCTestExpectation(description: "Notification posted")
+
+        let observer = NotificationCenter.default.addObserver(
+            forName: .shortcutsDidChange,
+            object: nil,
+            queue: .main
+        ) { _ in
+            expectation.fulfill()
+        }
+
+        sut.updateShortcut(at: 0, keyCode: 0, keyName: "A")
+
+        wait(for: [expectation], timeout: 1.0)
+        NotificationCenter.default.removeObserver(observer)
+    }
+
+    // MARK: - Max History Count Tests
+
+    func testDefaultMaxHistoryCount() {
+        XCTAssertEqual(sut.maxHistoryCount, SettingsManager.defaultMaxHistoryCount)
+    }
+
+    func testMaxHistoryCountClampsBelowMinimum() {
+        sut.maxHistoryCount = 1
+        XCTAssertEqual(sut.maxHistoryCount, SettingsManager.minHistoryCount)
+    }
+
+    func testMaxHistoryCountClampsAboveMaximum() {
+        sut.maxHistoryCount = 999_999
+        XCTAssertEqual(sut.maxHistoryCount, SettingsManager.maxAllowedHistoryCount)
+    }
+
+    func testMaxHistoryCountAcceptsValidValue() {
+        sut.maxHistoryCount = 50
+        XCTAssertEqual(sut.maxHistoryCount, 50)
+    }
+
+    func testHistoryCapChangeNotificationPosted() {
+        let expectation = XCTestExpectation(description: "Cap change notification posted")
+
+        let observer = NotificationCenter.default.addObserver(
+            forName: .historyCapDidChange,
+            object: nil,
+            queue: .main
+        ) { _ in
+            expectation.fulfill()
+        }
+
+        sut.maxHistoryCount = 75
+
+        wait(for: [expectation], timeout: 1.0)
+        NotificationCenter.default.removeObserver(observer)
+    }
+
+    // MARK: - Ignored Bundle Identifiers Tests
+
+    func testDefaultIgnoredBundlesIncludeOnePassword() {
+        XCTAssertTrue(sut.ignoredBundleIdentifiers.contains("com.agilebits.onepassword7"))
+    }
+
+    func testDefaultIgnoredBundlesIncludeBitwarden() {
+        XCTAssertTrue(sut.ignoredBundleIdentifiers.contains("com.bitwarden.desktop"))
+    }
+
+    func testAddIgnoredBundleIdentifier() {
+        sut.addIgnoredBundleIdentifier("com.example.test")
+        XCTAssertTrue(sut.ignoredBundleIdentifiers.contains("com.example.test"))
+    }
+
+    func testAddIgnoredBundleIdentifierIgnoresEmpty() {
+        let before = sut.ignoredBundleIdentifiers
+        sut.addIgnoredBundleIdentifier("   ")
+        XCTAssertEqual(sut.ignoredBundleIdentifiers, before)
+    }
+
+    func testRemoveIgnoredBundleIdentifier() {
+        sut.addIgnoredBundleIdentifier("com.example.test")
+        sut.removeIgnoredBundleIdentifier("com.example.test")
+        XCTAssertFalse(sut.ignoredBundleIdentifiers.contains("com.example.test"))
+    }
+
+    func testResetRestoresDefaultIgnoredBundles() {
+        sut.ignoredBundleIdentifiers = []
+        sut.resetToDefaults()
+        XCTAssertEqual(sut.ignoredBundleIdentifiers, ClipboardItem.defaultIgnoredBundleIdentifiers)
+    }
+
+    // MARK: - Monitoring toggle
+
+    func testMonitoringEnabledByDefault() {
+        XCTAssertTrue(sut.isMonitoringEnabled)
+    }
+
+    func testToggleMonitoringPostsNotification() {
+        let expectation = XCTestExpectation(description: "monitoring change posted")
+
+        let observer = NotificationCenter.default.addObserver(
+            forName: .monitoringStateDidChange,
+            object: nil,
+            queue: .main
+        ) { _ in
+            expectation.fulfill()
+        }
+
+        sut.isMonitoringEnabled = false
+
+        wait(for: [expectation], timeout: 1.0)
+        NotificationCenter.default.removeObserver(observer)
+    }
+
+    func testResetRestoresMonitoring() {
+        sut.isMonitoringEnabled = false
+        sut.resetToDefaults()
+        XCTAssertTrue(sut.isMonitoringEnabled)
+    }
+
+    // MARK: - Clipboard check interval
+
+    func testDefaultClipboardCheckInterval() {
+        XCTAssertEqual(sut.clipboardCheckInterval, SettingsManager.defaultClipboardCheckInterval, accuracy: 0.0001)
+    }
+
+    func testClipboardCheckIntervalClampsBelowMin() {
+        sut.clipboardCheckInterval = 0.0
+        XCTAssertEqual(sut.clipboardCheckInterval, SettingsManager.minClipboardCheckInterval, accuracy: 0.0001)
+    }
+
+    func testClipboardCheckIntervalClampsAboveMax() {
+        sut.clipboardCheckInterval = 60.0
+        XCTAssertEqual(sut.clipboardCheckInterval, SettingsManager.maxClipboardCheckInterval, accuracy: 0.0001)
+    }
+
+    func testClipboardCheckIntervalAcceptsValidValue() {
+        sut.clipboardCheckInterval = 1.0
+        XCTAssertEqual(sut.clipboardCheckInterval, 1.0, accuracy: 0.0001)
+    }
+
+    func testPollIntervalChangePostsNotification() {
+        let expectation = XCTestExpectation(description: "poll interval change posted")
+
+        let observer = NotificationCenter.default.addObserver(
+            forName: .pollIntervalDidChange,
+            object: nil,
+            queue: .main
+        ) { _ in
+            expectation.fulfill()
+        }
+
+        sut.clipboardCheckInterval = 0.75
+
+        wait(for: [expectation], timeout: 1.0)
+        NotificationCenter.default.removeObserver(observer)
+    }
+
+    // MARK: - Popup appearance toggles
+
+    func testSourceIconsShownByDefault() {
+        XCTAssertTrue(sut.popupShowsSourceIcons)
+    }
+
+    func testSourceIconsTogglePersists() {
+        sut.popupShowsSourceIcons = false
+        XCTAssertFalse(sut.popupShowsSourceIcons)
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: "popupShowsSourceIcons"))
+    }
+
+    func testResetRestoresSourceIcons() {
+        sut.popupShowsSourceIcons = false
+        sut.resetToDefaults()
+        XCTAssertTrue(sut.popupShowsSourceIcons)
+    }
+
+    // MARK: - Auto-paste setting
+    // The `autoPasteOnSelect` setting was removed from SettingsManager but
+    // these tests were left behind. Disabled here to keep the test target
+    // green; remove the block entirely once the broader test cleanup lands.
+}

@@ -1,0 +1,913 @@
+#if os(macOS)
+import SwiftUI
+import Carbon
+import CloudKit
+import Combine
+
+struct SettingsView: View {
+    @State private var selectedPane: SettingsPane
+
+    init(initialPane: SettingsPane = .general) {
+        _selectedPane = State(initialValue: initialPane)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            List(selection: $selectedPane) {
+                ForEach(SettingsPane.allCases, id: \.self) { pane in
+                    SidebarRow(pane: pane).tag(pane)
+                }
+            }
+            .listStyle(.sidebar)
+            .frame(width: 190)
+
+            Divider()
+
+            Group {
+                switch selectedPane {
+                case .general: GeneralPane()
+                case .appearance: AppearancePane()
+                case .sync: SyncPane()
+                case .blocklist: BlocklistPane()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(width: 680, height: 500)
+    }
+}
+
+enum SettingsPane: String, Hashable, CaseIterable {
+    case general
+    case appearance
+    case sync
+    case blocklist
+
+    var title: String {
+        switch self {
+        case .general: return L(.paneGeneral)
+        case .appearance: return L(.paneAppearance)
+        case .sync: return L(.paneSync)
+        case .blocklist: return L(.paneBlocklist)
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .general: return "gearshape.fill"
+        case .appearance: return "paintbrush.fill"
+        case .sync: return "icloud.fill"
+        case .blocklist: return "hand.raised.fill"
+        }
+    }
+
+    var iconColor: Color {
+        switch self {
+        case .general: return .gray
+        case .appearance: return .pink
+        case .sync: return .blue
+        case .blocklist: return .red
+        }
+    }
+}
+
+private struct SidebarRow: View {
+    let pane: SettingsPane
+
+    var body: some View {
+        Label {
+            Text(pane.title)
+        } icon: {
+            Image(systemName: pane.icon)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.white)
+                .frame(width: 22, height: 22)
+                .background(RoundedRectangle(cornerRadius: 5).fill(pane.iconColor))
+        }
+        .padding(.vertical, 1)
+    }
+}
+
+// MARK: - General pane
+
+private struct GeneralPane: View {
+    @ObservedObject private var settingsManager = SettingsManager.shared
+    @State private var isRecordingPopup: Bool = false
+    @State private var localMonitor: Any? = nil
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(isOn: Binding(
+                        get: { settingsManager.isMonitoringEnabled },
+                        set: { settingsManager.isMonitoringEnabled = $0 }
+                    )) {
+                        Text(L(.monitoringLabel))
+                    }
+                    Text(L(.monitoringHint))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            Section(L(.keyboardShortcuts)) {
+                VStack(alignment: .leading, spacing: 4) {
+                    PopupShortcutRow(
+                        shortcut: settingsManager.popupShortcut,
+                        isRecording: isRecordingPopup,
+                        onStartRecording: { startRecordingPopup() },
+                        onStopRecording: { stopRecording() },
+                        onClear: { settingsManager.clearPopupShortcut() }
+                    )
+                    if isRecordingPopup {
+                        Text(L(.pressAnyKey))
+                            .foregroundColor(.orange)
+                            .font(.caption)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(L(.pasteSlotsLabel))
+                            .frame(width: 100, alignment: .leading)
+                        HStack {
+                            Text("⌘⌥")
+                                .foregroundColor(.secondary)
+                            Text("1–0")
+                                .fontWeight(.medium)
+                        }
+                        .frame(minWidth: 120)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Color.secondary.opacity(0.1))
+                        .cornerRadius(6)
+                        Spacer()
+                    }
+                    Text(L(.pasteSlotsHint))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            Section(L(.historySettings)) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(L(.maxHistoryCount))
+                        Spacer()
+                        Stepper(
+                            value: Binding(
+                                get: { settingsManager.maxHistoryCount },
+                                set: { settingsManager.maxHistoryCount = $0 }
+                            ),
+                            in: SettingsManager.minHistoryCount...SettingsManager.maxAllowedHistoryCount,
+                            step: 10
+                        ) {
+                            Text("\(settingsManager.maxHistoryCount)")
+                                .font(.system(.body, design: .monospaced))
+                                .frame(minWidth: 50, alignment: .trailing)
+                        }
+                    }
+                    Text(L(.maxHistoryCountHint))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(L(.popupPageSize))
+                        Spacer()
+                        Stepper(
+                            value: Binding(
+                                get: { settingsManager.popupPageSize },
+                                set: { settingsManager.popupPageSize = $0 }
+                            ),
+                            in: SettingsManager.minPopupPageSize...SettingsManager.maxPopupPageSize,
+                            step: 1
+                        ) {
+                            Text("\(settingsManager.popupPageSize)")
+                                .font(.system(.body, design: .monospaced))
+                                .frame(minWidth: 50, alignment: .trailing)
+                        }
+                    }
+                    Text(L(.popupPageSizeHint))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(L(.pollIntervalLabel))
+                        Spacer()
+                        Stepper(
+                            value: Binding(
+                                get: { settingsManager.clipboardCheckInterval },
+                                set: { settingsManager.clipboardCheckInterval = $0 }
+                            ),
+                            in: SettingsManager.minClipboardCheckInterval...SettingsManager.maxClipboardCheckInterval,
+                            step: 0.1
+                        ) {
+                            Text(String(format: "%.1fs", settingsManager.clipboardCheckInterval))
+                                .font(.system(.body, design: .monospaced))
+                                .frame(minWidth: 50, alignment: .trailing)
+                        }
+                    }
+                    Text(L(.pollIntervalHint))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            Section {
+                Button(L(.resetToDefaults)) {
+                    settingsManager.resetToDefaults()
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onDisappear { stopRecording() }
+    }
+
+    private func startRecordingPopup() {
+        stopRecording()
+        isRecordingPopup = true
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let keyCode = Int64(event.keyCode)
+            let keyName = keyNameFromEvent(event)
+            DispatchQueue.main.async {
+                self.settingsManager.updatePopupShortcut(keyCode: keyCode, keyName: keyName)
+                self.stopRecording()
+            }
+            return nil
+        }
+    }
+
+    private func stopRecording() {
+        if let monitor = localMonitor {
+            NSEvent.removeMonitor(monitor)
+            localMonitor = nil
+        }
+        isRecordingPopup = false
+    }
+}
+
+// MARK: - Appearance pane
+
+// Internal (not private) so the render smoke tests can snapshot the pane.
+struct AppearancePane: View {
+    @ObservedObject private var settingsManager = SettingsManager.shared
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var theme: PopupTheme { .current() }
+
+    /// True when the chosen text color fails WCAG AA against the popup
+    /// backdrop (normal or selected rows). The color is still used — this
+    /// only drives the visibility warning.
+    private var textOverrideHasLowContrast: Bool {
+        guard let contrast = theme.textOverrideContrast(
+            isDarkAppearance: (theme.forcedColorScheme ?? colorScheme) == .dark
+        ) else { return false }
+        return contrast < PopupTheme.minReadableContrast
+    }
+
+    /// Editing the color implies the user wants to see it — switch to the
+    /// Custom Color style so the change is visible immediately.
+    private var customColorBinding: Binding<Color> {
+        Binding(
+            get: { theme.customColor },
+            set: { newColor in
+                if let hex = PopupTheme.hexString(from: newColor) {
+                    settingsManager.popupCustomColorHex = hex
+                }
+                settingsManager.popupThemePreset = .custom
+            }
+        )
+    }
+
+    private var highlightColorBinding: Binding<Color> {
+        Binding(
+            get: { theme.selectionColor },
+            set: { newColor in
+                if let hex = PopupTheme.hexString(from: newColor, includeAlpha: true) {
+                    settingsManager.popupHighlightColorHex = hex
+                }
+            }
+        )
+    }
+
+    private var textColorBinding: Binding<Color> {
+        Binding(
+            get: { theme.textColor ?? Color(nsColor: .labelColor) },
+            set: { newColor in
+                if let hex = PopupTheme.hexString(from: newColor) {
+                    settingsManager.popupTextColorHex = hex
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        Form {
+            Section(L(.appearancePreview)) {
+                AppearancePreview(theme: theme)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 8)
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Picker(L(.appearancePopupStyle), selection: Binding(
+                        get: { settingsManager.popupThemePreset },
+                        set: { settingsManager.popupThemePreset = $0 }
+                    )) {
+                        ForEach(PopupThemePreset.allCases, id: \.self) { preset in
+                            Text(preset.localizedTitle).tag(preset)
+                        }
+                    }
+                    Text(L(.appearancePopupStyleHint))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    if settingsManager.popupThemePreset == .liquidGlass {
+                        Text(L(.appearanceLiquidGlassNote))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .top, spacing: 0) {
+                        colorColumn(
+                            label: L(.appearanceCustomColor),
+                            binding: customColorBinding,
+                            supportsOpacity: false,
+                            isOverridden: false,
+                            onReset: {}
+                        )
+                        colorColumn(
+                            label: L(.appearanceHighlightColor),
+                            binding: highlightColorBinding,
+                            supportsOpacity: true,
+                            isOverridden: settingsManager.popupHighlightColorHex != nil,
+                            onReset: { settingsManager.popupHighlightColorHex = nil }
+                        )
+                        colorColumn(
+                            label: L(.appearanceTextColor),
+                            binding: textColorBinding,
+                            supportsOpacity: false,
+                            isOverridden: settingsManager.popupTextColorHex != nil,
+                            showsWarning: textOverrideHasLowContrast,
+                            onReset: { settingsManager.popupTextColorHex = nil }
+                        )
+                    }
+                    if textOverrideHasLowContrast {
+                        Label(L(.appearanceLowContrastWarning), systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundColor(.orange)
+                    }
+                }
+
+                Toggle(L(.appearanceRoundedCorners), isOn: Binding(
+                    get: { settingsManager.popupRoundedCorners },
+                    set: { settingsManager.popupRoundedCorners = $0 }
+                ))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(L(.appearanceShowRichText), isOn: Binding(
+                        get: { settingsManager.popupShowsRichText },
+                        set: { settingsManager.popupShowsRichText = $0 }
+                    ))
+                    Text(L(.appearanceShowRichTextHint))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(L(.appearanceShowSourceIcons), isOn: Binding(
+                        get: { settingsManager.popupShowsSourceIcons },
+                        set: { settingsManager.popupShowsSourceIcons = $0 }
+                    ))
+                    Text(L(.appearanceShowSourceIconsHint))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    /// One label-above-swatch column of the color row. A fixed-height slot
+    /// under the picker holds the "Use default" reset so the row doesn't
+    /// jump when an override appears.
+    private func colorColumn(
+        label: String,
+        binding: Binding<Color>,
+        supportsOpacity: Bool,
+        isOverridden: Bool,
+        showsWarning: Bool = false,
+        onReset: @escaping () -> Void
+    ) -> some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 4) {
+                Text(label)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                if showsWarning {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 10))
+                        .foregroundColor(.orange)
+                        .help(L(.appearanceLowContrastWarning))
+                }
+            }
+            CustomColorPicker(color: binding, supportsOpacity: supportsOpacity)
+            Group {
+                if isOverridden {
+                    Button(L(.appearanceUseDefault), action: onReset)
+                        .buttonStyle(.plain)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                } else {
+                    Text(" ").font(.caption)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// Non-interactive miniature of the popup so style changes are visible
+/// without summoning the real panel. Internal (not private) so the render
+/// smoke tests can snapshot each preset.
+struct AppearancePreview: View {
+    let theme: PopupTheme
+    @Environment(\.colorScheme) private var systemColorScheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                Text(L(.searchPlaceholder))
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            Divider()
+
+            previewRow(icon: "pin.fill", text: "https://github.com/openai/whisper", selected: true)
+            previewRow(icon: "text.alignleft", text: "func calculateTotal(_ items: [Item])", selected: false)
+            previewRow(icon: "text.alignleft", text: "Meeting notes: Q4 planning", selected: false)
+        }
+        .padding(.bottom, 4)
+        .frame(width: 320)
+        .background(PopupThemeBackground(theme: theme))
+        .clipShape(RoundedRectangle(cornerRadius: theme.cornerRadius))
+        .overlay(
+            RoundedRectangle(cornerRadius: theme.cornerRadius)
+                .stroke(theme.borderColor, lineWidth: theme.borderWidth)
+        )
+        .environment(\.colorScheme, theme.forcedColorScheme ?? systemColorScheme)
+    }
+
+    private func previewRow(icon: String, text: String, selected: Bool) -> some View {
+        let isDark = (theme.forcedColorScheme ?? systemColorScheme) == .dark
+        return HStack(spacing: 8) {
+            if theme.showsSourceIcons {
+                Image(systemName: icon)
+                    .font(.system(size: 10))
+                    .foregroundColor(selected ? .accentColor : .secondary)
+                    .frame(width: 14)
+            }
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundColor(theme.resolvedTextColor(isSelected: selected, isDarkAppearance: isDark))
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(selected ? theme.selectionColor : Color.clear)
+    }
+}
+
+// MARK: - Sync pane
+
+private struct SyncPane: View {
+    @ObservedObject private var settingsManager = SettingsManager.shared
+    @State private var accountStatus: CKAccountStatus?
+    @State private var accountStatusError: Bool = false
+    @State private var pendingUploads: Int = 0
+    @State private var pendingTombstones: Int = 0
+    @State private var lastSyncedAt: Date?
+    @State private var containerID: String = "(unknown)"
+    @State private var refreshToken: Int = 0
+
+    @State private var e2eeError: String? = nil
+
+    @State private var showingWipeConfirm: Bool = false
+    @State private var isWiping: Bool = false
+    @State private var wipeError: String? = nil
+
+    private let refreshTimer = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(isOn: Binding(
+                        get: { settingsManager.isCloudSyncEnabled },
+                        set: { settingsManager.isCloudSyncEnabled = $0 }
+                    )) {
+                        Text("Sync clipboard history to iCloud")
+                    }
+                    Text("Items are end-to-end encrypted with a 256-bit key that lives only on devices you've paired — CloudKit only ever sees ciphertext. Text and rich text only in this version; images and files stay local. If you lose every paired device, the encrypted history is unrecoverable.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(isOn: Binding(
+                        get: { settingsManager.syncSensitiveItems },
+                        set: { settingsManager.syncSensitiveItems = $0 }
+                    )) {
+                        Text("Also sync items that look sensitive")
+                    }
+                    .disabled(!settingsManager.isCloudSyncEnabled)
+                    Text("By default, items that match patterns like credit cards, API keys, JWTs, or one-time codes stay on this Mac. Turn this on if you'd rather have everything synced.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            if settingsManager.isCloudSyncEnabled {
+                Section("End-to-end encryption") {
+                    e2eeSection
+                }
+            }
+
+            Section("Status") {
+                statusSection
+                    .id(refreshToken)
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Button(role: .destructive) {
+                        showingWipeConfirm = true
+                    } label: {
+                        if isWiping {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("Wipe iCloud history…")
+                        }
+                    }
+                    .disabled(isWiping)
+                    Text("Deletes the ClipboardHistory zone in your iCloud private database and clears the local sync state. Other devices will lose synced history on their next refresh.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    if let wipeError {
+                        Text(wipeError)
+                            .font(.caption)
+                            .foregroundColor(.red)
+                    }
+                }
+                .confirmationDialog(
+                    "Wipe iCloud clipboard history?",
+                    isPresented: $showingWipeConfirm,
+                    titleVisibility: .visible
+                ) {
+                    Button("Wipe iCloud history", role: .destructive) {
+                        Task { await performWipe() }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Removes every synced clipboard record from iCloud. Local history on this Mac stays unless you also choose 'Clear all' from the menu bar.")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { refreshStatus() }
+        .onReceive(refreshTimer) { _ in refreshStatus() }
+    }
+
+    @ViewBuilder
+    private var e2eeSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let fingerprint = settingsManager.e2eeKeyFingerprint {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text("Key fingerprint:")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Text(fingerprint)
+                            .font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+                    Button("Pair a device…") {
+                        openPairingWindow()
+                    }
+                    .controlSize(.regular)
+                    Text("Generates a one-time 6-digit code so a new iPhone (or another Mac) can read your synced clipboard. Compare the fingerprint above against the one shown on the other device after pairing.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            } else {
+                Text("Setting up the encryption key…")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
+            if let error = e2eeError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundColor(.red)
+            }
+        }
+    }
+
+    private func openPairingWindow() {
+        do {
+            guard let key = try CryptoVault.loadPrimaryKey() else {
+                // Shouldn't happen — ensureE2EEKey runs on sync-enable —
+                // but recover defensively by generating one now.
+                let key = try CryptoVault.generateAndStorePrimaryKey()
+                settingsManager.e2eeKeyFingerprint = CryptoVault.fingerprint(of: key)
+                AppDelegate.shared?.exposedCloudSyncEngine?.reloadPrimaryKey()
+                AppDelegate.shared?.showPairingWindow(primaryKey: key)
+                return
+            }
+            AppDelegate.shared?.showPairingWindow(primaryKey: key)
+            e2eeError = nil
+        } catch {
+            e2eeError = "Couldn't open pairing window: \(error)"
+        }
+    }
+
+    @ViewBuilder
+    private var statusSection: some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 4) {
+            GridRow {
+                Text("iCloud").foregroundColor(.secondary)
+                Text(accountStatusLabel)
+                    .foregroundColor(accountStatusColor)
+            }
+            GridRow {
+                Text("Container").foregroundColor(.secondary)
+                Text(containerID)
+                    .font(.system(.caption, design: .monospaced))
+            }
+            GridRow {
+                Text("Pending upload").foregroundColor(.secondary)
+                Text("\(pendingUploads)")
+            }
+            GridRow {
+                Text("Pending delete").foregroundColor(.secondary)
+                Text("\(pendingTombstones)")
+            }
+            GridRow {
+                Text("Last sync").foregroundColor(.secondary)
+                Text(lastSyncLabel)
+            }
+        }
+        .font(.system(.body, design: .default))
+    }
+
+    private var accountStatusLabel: String {
+        if accountStatusError { return "Error querying iCloud (see Console)" }
+        guard let status = accountStatus else { return "Checking…" }
+        switch status {
+        case .available: return "Available"
+        case .noAccount: return "Not signed into iCloud"
+        case .restricted: return "Restricted by parental controls or MDM"
+        case .temporarilyUnavailable: return "Temporarily unavailable"
+        case .couldNotDetermine: return "Could not determine"
+        @unknown default: return "Unknown"
+        }
+    }
+
+    private var accountStatusColor: Color {
+        if accountStatusError { return .red }
+        guard let status = accountStatus else { return .secondary }
+        switch status {
+        case .available: return .green
+        default: return .orange
+        }
+    }
+
+    private var lastSyncLabel: String {
+        guard let date = lastSyncedAt else { return "Never" }
+        let relative = RelativeDateTimeFormatter()
+        relative.unitsStyle = .abbreviated
+        return relative.localizedString(for: date, relativeTo: Date())
+    }
+
+    private func refreshStatus() {
+        guard let appDelegate = AppDelegate.shared,
+              let engine = appDelegate.exposedCloudSyncEngine else { return }
+        pendingUploads = engine.pendingUploadCount
+        pendingTombstones = engine.pendingTombstoneCount
+        lastSyncedAt = engine.lastSyncedAt
+        containerID = engine.containerIdentifier
+        Task { @MainActor in
+            if let status = await engine.accountStatus() {
+                self.accountStatus = status
+                self.accountStatusError = false
+            } else {
+                self.accountStatusError = true
+            }
+            self.refreshToken &+= 1
+        }
+    }
+
+    @MainActor
+    private func performWipe() async {
+        guard let appDelegate = AppDelegate.shared,
+              let engine = appDelegate.exposedCloudSyncEngine else {
+            wipeError = "Cloud sync engine unavailable."
+            return
+        }
+        isWiping = true
+        wipeError = nil
+        defer { isWiping = false }
+        do {
+            try await engine.wipeAllRecords()
+        } catch {
+            wipeError = "Wipe failed: \(error.localizedDescription)"
+        }
+    }
+}
+
+// MARK: - Blocklist pane
+
+private struct BlocklistPane: View {
+    @ObservedObject private var settingsManager = SettingsManager.shared
+    @State private var newBundleID: String = ""
+
+    var body: some View {
+        Form {
+            Section {
+                Text(L(.ignoredAppsHint))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                HStack {
+                    TextField(L(.bundleIDPlaceholder), text: $newBundleID)
+                        .textFieldStyle(.roundedBorder)
+                    Button(L(.addBundleID)) {
+                        settingsManager.addIgnoredBundleIdentifier(newBundleID)
+                        newBundleID = ""
+                    }
+                    .disabled(newBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            } header: {
+                Text(L(.ignoredApps))
+            }
+
+            if !settingsManager.ignoredBundleIdentifiers.isEmpty {
+                Section {
+                    ForEach(Array(settingsManager.ignoredBundleIdentifiers).sorted(), id: \.self) { bundleID in
+                        HStack {
+                            Text(bundleID)
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundColor(.primary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button(L(.removeBundleID)) {
+                                settingsManager.removeIgnoredBundleIdentifier(bundleID)
+                            }
+                            .buttonStyle(.plain)
+                            .font(.caption)
+                            .foregroundColor(.red)
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: - Shared shortcut helpers (used by GeneralPane's popup recorder)
+
+private func keyNameFromEvent(_ event: NSEvent) -> String {
+    if let chars = event.charactersIgnoringModifiers, !chars.isEmpty {
+        let char = chars.uppercased()
+        if char.unicodeScalars.first?.isASCII == true && char.first?.isLetter == true || char.first?.isNumber == true {
+            return char
+        }
+    }
+    return keyNameFromKeyCode(Int64(event.keyCode))
+}
+
+private func keyNameFromKeyCode(_ keyCode: Int64) -> String {
+    let keyNames: [Int64: String] = [
+        18: "1", 19: "2", 20: "3", 21: "4", 23: "5",
+        22: "6", 26: "7", 28: "8", 25: "9", 29: "0",
+        0: "A", 11: "B", 8: "C", 2: "D", 14: "E",
+        3: "F", 5: "G", 4: "H", 34: "I", 38: "J",
+        40: "K", 37: "L", 46: "M", 45: "N", 31: "O",
+        35: "P", 12: "Q", 15: "R", 1: "S", 17: "T",
+        32: "U", 9: "V", 13: "W", 7: "X", 16: "Y",
+        6: "Z",
+        122: "F1", 120: "F2", 99: "F3", 118: "F4",
+        96: "F5", 97: "F6", 98: "F7", 100: "F8",
+        101: "F9", 109: "F10", 103: "F11", 111: "F12",
+        49: L(.keySpace), 36: L(.keyReturn), 48: L(.keyTab),
+        51: L(.keyDelete), 117: L(.keyForwardDelete),
+        123: "←", 124: "→", 125: "↓", 126: "↑",
+        27: "-", 24: "=", 33: "[", 30: "]",
+        41: ";", 39: "'", 43: ",", 47: ".",
+        44: "/", 42: "\\", 50: "`"
+    ]
+    return keyNames[keyCode] ?? "Key \(keyCode)"
+}
+
+struct PopupShortcutRow: View {
+    let shortcut: KeyboardShortcut?
+    let isRecording: Bool
+    let onStartRecording: () -> Void
+    let onStopRecording: () -> Void
+    let onClear: () -> Void
+
+    var body: some View {
+        HStack {
+            Text(L(.showPopup))
+                .frame(width: 100, alignment: .leading)
+
+            Button(action: {
+                if isRecording {
+                    onStopRecording()
+                } else {
+                    onStartRecording()
+                }
+            }) {
+                HStack {
+                    Text("⌘⌥")
+                        .foregroundColor(.secondary)
+                    Text(displayText)
+                        .fontWeight(isRecording ? .regular : .medium)
+                }
+                .frame(minWidth: 120)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(isRecording ? Color.orange.opacity(0.2) : Color.secondary.opacity(0.1))
+                .cornerRadius(6)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(isRecording ? Color.orange : Color.clear, lineWidth: 2)
+                )
+            }
+            .buttonStyle(.plain)
+
+            if shortcut != nil && !isRecording {
+                Button(L(.clear)) {
+                    onClear()
+                }
+                .buttonStyle(.plain)
+                .foregroundColor(.secondary)
+                .font(.caption)
+            }
+
+            Spacer()
+        }
+    }
+
+    private var displayText: String {
+        if isRecording {
+            return L(.recording)
+        }
+        if let shortcut = shortcut {
+            return shortcut.keyName
+        }
+        return L(.notSet)
+    }
+}
+
+class SettingsWindowController: NSWindowController {
+    convenience init() {
+        let hostingController = NSHostingController(rootView: SettingsView())
+        let window = NSWindow(contentViewController: hostingController)
+        window.title = L(.settingsWindowTitle)
+        window.styleMask = [.titled, .closable]
+        window.setContentSize(NSSize(width: 680, height: 500))
+        window.center()
+
+        self.init(window: window)
+    }
+
+    func showWindow() {
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+// MARK: - Previews
+
+#Preview("Settings Window") {
+    SettingsView()
+}
+#endif // os(macOS)

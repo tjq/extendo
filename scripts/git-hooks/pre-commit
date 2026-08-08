@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Block committing a real Apple Developer team ID.
+#
+# Xcode writes DEVELOPMENT_TEAM back into project.pbxproj every time it builds
+# with automatic signing, and the same value lives in the ExportOptions.plist
+# files. Both stay empty in this repo — the real value is supplied at build and
+# export time from the DEVELOPMENT_TEAM env var.
+#
+# Install: git config core.hooksPath scripts/git-hooks
+# Bypass:  git commit --no-verify   (rarely the right answer)
+
+set -uo pipefail
+
+fail=0
+
+report() {
+	if [ "$fail" -eq 0 ]; then
+		printf '\npre-commit: refusing to commit a real Apple Developer team ID.\n\n' >&2
+	fi
+	fail=1
+	printf '  %s\n' "$1" >&2
+	printf '%s\n' "$2" | sed 's/^/      /' >&2
+}
+
+# Only what is actually staged: reading the index blob (":$file") rather than
+# the working tree means a partially-staged pbxproj can't sneak the value past.
+while IFS= read -r file; do
+	[ -n "$file" ] || continue
+	staged=$(git show ":$file" 2>/dev/null) || continue
+
+	case "$file" in
+	*.pbxproj)
+		# DEVELOPMENT_TEAM = ABCDE12345;  leak
+		# DEVELOPMENT_TEAM = "";          fine
+		hits=$(printf '%s\n' "$staged" |
+			grep -nE 'DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*"?[A-Za-z0-9]+"?[[:space:]]*;' || true)
+		;;
+	*.plist)
+		# <key>teamID</key> followed by a non-empty <string>
+		hits=$(printf '%s\n' "$staged" |
+			grep -nA1 '<key>teamID</key>' |
+			grep -E '<string>[[:space:]]*[A-Za-z0-9]+[[:space:]]*</string>' || true)
+		;;
+	*)
+		continue
+		;;
+	esac
+
+	[ -n "$hits" ] && report "$file:" "$hits"
+done < <(git diff --cached --name-only --diff-filter=ACM)
+
+if [ "$fail" -ne 0 ]; then
+	cat >&2 <<'EOF'
+
+  Keep the value empty in the repo and pass it in at build time:
+
+      export DEVELOPMENT_TEAM="<your 10-char team ID>"
+
+  To drop Xcode's rewrite of the project file:
+
+      git restore --staged --worktree extendo.xcodeproj/project.pbxproj
+
+EOF
+	exit 1
+fi
+
+exit 0
