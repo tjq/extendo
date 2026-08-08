@@ -48,9 +48,23 @@ final class AppStoreScreenshotTests: XCTestCase {
         )
     }
 
-    func test03Shortcuts() throws {
+    func test03Customize() throws {
         try render(
-            filename: "03-shortcuts.png",
+            filename: "03-customize.png",
+            scheme: .dark,
+            content: HeroFrame(
+                eyebrow: "Settings → Appearance",
+                headline: "your clipboard,\nyour look.",
+                subhead: "themes, custom colors, corner position, text and icon size — tuned in Settings, previewed live."
+            ) {
+                MarketingThemeFan(items: self.themeFanItems)
+            }
+        )
+    }
+
+    func test04Shortcuts() throws {
+        try render(
+            filename: "04-shortcuts.png",
             scheme: .dark,
             content: HeroFrame(
                 eyebrow: "⌘⌥1 — ⌘⌥0",
@@ -62,9 +76,9 @@ final class AppStoreScreenshotTests: XCTestCase {
         )
     }
 
-    func test04SyncPrivacy() throws {
+    func test05SyncPrivacy() throws {
         try render(
-            filename: "04-sync.png",
+            filename: "05-sync.png",
             scheme: .light,
             content: HeroFrame(
                 eyebrow: "end-to-end encrypted iCloud sync",
@@ -76,9 +90,9 @@ final class AppStoreScreenshotTests: XCTestCase {
         )
     }
 
-    func test05Pinning() throws {
+    func test06Pinning() throws {
         try render(
-            filename: "05-pinning.png",
+            filename: "06-pinning.png",
             scheme: .dark,
             content: HeroFrame(
                 eyebrow: "⌥P to pin",
@@ -149,6 +163,16 @@ final class AppStoreScreenshotTests: XCTestCase {
             .previewText("docker compose up --build api worker"),
             .previewText("kubectl get pods -n production --watch"),
             .previewText("https://linear.app/extendo/issue/EXT-241"),
+        ]
+    }
+
+    /// Short strings so three narrow cards truncate gracefully.
+    private var themeFanItems: [ClipboardItem] {
+        [
+            .previewText("standup notes — tue"),
+            .previewText("git push origin main"),
+            .previewText("hello@poob.me"),
+            .previewText("415-555-0102"),
         ]
     }
 
@@ -329,6 +353,101 @@ private struct MarketingPopup: View {
 
     private var shadowColor: Color {
         colorScheme == .dark ? Color.black.opacity(0.55) : Color.black.opacity(0.20)
+    }
+}
+
+// MARK: - Render-friendly theme fan
+
+/// Three compact popups side by side, each dressed in a different
+/// `PopupTheme` (and its own text/icon size) to sell the Appearance settings.
+private struct MarketingThemeFan: View {
+    let items: [ClipboardItem]
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            MarketingThemeCard(
+                caption: "liquid glass",
+                theme: PopupTheme(
+                    preset: .liquidGlass,
+                    customColorHex: SettingsManager.defaultPopupCustomColorHex
+                ),
+                items: items,
+                selectedIndex: 1
+            )
+            MarketingThemeCard(
+                caption: "high contrast",
+                theme: PopupTheme(
+                    preset: .highContrastDark,
+                    customColorHex: SettingsManager.defaultPopupCustomColorHex,
+                    itemFontSize: 13,
+                    iconSize: 24
+                ),
+                items: items,
+                selectedIndex: 1
+            )
+            .offset(y: -24)
+            MarketingThemeCard(
+                caption: "custom color",
+                theme: PopupTheme(
+                    preset: .custom,
+                    customColorHex: "#0E5A4A",
+                    itemFontSize: 14,
+                    iconSize: 28
+                ),
+                items: items,
+                selectedIndex: 1
+            )
+        }
+    }
+}
+
+private struct MarketingThemeCard: View {
+    let caption: String
+    let theme: PopupTheme
+    let items: [ClipboardItem]
+    let selectedIndex: Int
+
+    var body: some View {
+        VStack(spacing: 10) {
+            VStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    ClipboardItemRow(
+                        index: index,
+                        item: item,
+                        isSelected: index == selectedIndex,
+                        blobDirectory: nil,
+                        theme: theme,
+                        onSelect: {},
+                        onTogglePin: {}
+                    )
+                }
+            }
+            .padding(.vertical, 6)
+            .frame(width: 214)
+            .background(
+                RoundedRectangle(cornerRadius: theme.cornerRadius, style: .continuous)
+                    .fill(cardBackground)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: theme.cornerRadius, style: .continuous)
+                    .stroke(theme.borderColor, lineWidth: theme.borderWidth)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: theme.cornerRadius, style: .continuous))
+            .environment(\.colorScheme, theme.forcedColorScheme ?? .dark)
+            .shadow(color: .black.opacity(0.5), radius: 30, x: 0, y: 14)
+
+            Text(caption)
+                .font(.system(size: 13, weight: .medium, design: .monospaced))
+                .foregroundColor(Color(white: 0.60))
+                .tracking(1)
+        }
+    }
+
+    /// `ImageRenderer` can't rasterize the popup's real blur material (it
+    /// needs a backing window), so material presets get a translucent
+    /// stand-in over the frame's gradient.
+    private var cardBackground: Color {
+        theme.solidBackground ?? Color(white: 0.13).opacity(0.88)
     }
 }
 
