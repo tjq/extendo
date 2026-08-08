@@ -26,6 +26,27 @@ public struct KeyboardShortcut: Codable, Equatable {
     public static let defaultPopupShortcut = KeyboardShortcut(keyCode: 9, keyName: "V")
 }
 
+/// Where the hotkey-summoned popup appears on screen. Raw values are
+/// persisted in UserDefaults — don't rename cases without a migration.
+/// The menu-bar popup ignores this and always drops down from its icon.
+public enum PopupScreenPosition: String, Codable, CaseIterable {
+    case mouse
+    case topLeft
+    case topRight
+    case bottomLeft
+    case bottomRight
+
+    public var localizedTitle: String {
+        switch self {
+        case .mouse: return L(.popupPositionMouse)
+        case .topLeft: return L(.popupPositionTopLeft)
+        case .topRight: return L(.popupPositionTopRight)
+        case .bottomLeft: return L(.popupPositionBottomLeft)
+        case .bottomRight: return L(.popupPositionBottomRight)
+        }
+    }
+}
+
 public class SettingsManager: ObservableObject {
     public static let shared = SettingsManager()
 
@@ -47,6 +68,9 @@ public class SettingsManager: ObservableObject {
     private let popupShowsRichTextKey = "popupShowsRichText"
     private let popupShowsSourceIconsKey = "popupShowsSourceIcons"
     private let popupPageSizeKey = "popupPageSize"
+    private let popupScreenPositionKey = "popupScreenPosition"
+    private let popupFontSizeKey = "popupFontSize"
+    private let popupIconSizeKey = "popupIconSize"
 
     public static let defaultMaxHistoryCount = 200
     public static let minHistoryCount = 5
@@ -61,6 +85,14 @@ public class SettingsManager: ObservableObject {
     public static let maxClipboardCheckInterval: Double = 5.0
 
     public static let defaultPopupCustomColorHex = "#28303E"
+
+    public static let defaultPopupFontSize: Double = 12
+    public static let minPopupFontSize: Double = 10
+    public static let maxPopupFontSize: Double = 16
+
+    public static let defaultPopupIconSize: Double = 20
+    public static let minPopupIconSize: Double = 14
+    public static let maxPopupIconSize: Double = 32
 
     @Published public var shortcuts: [KeyboardShortcut] {
         didSet {
@@ -101,6 +133,38 @@ public class SettingsManager: ObservableObject {
                 return
             }
             UserDefaults.standard.set(popupPageSize, forKey: popupPageSizeKey)
+        }
+    }
+
+    /// Where the hotkey-summoned popup appears (mouse pointer or a screen
+    /// corner). The menu-bar popup always anchors to its status item.
+    @Published public var popupScreenPosition: PopupScreenPosition {
+        didSet {
+            UserDefaults.standard.set(popupScreenPosition.rawValue, forKey: popupScreenPositionKey)
+        }
+    }
+
+    /// Point size of item titles in the popup; meta lines render smaller.
+    @Published public var popupFontSize: Double {
+        didSet {
+            let clamped = max(Self.minPopupFontSize, min(Self.maxPopupFontSize, popupFontSize))
+            if clamped != popupFontSize {
+                popupFontSize = clamped
+                return
+            }
+            UserDefaults.standard.set(popupFontSize, forKey: popupFontSizeKey)
+        }
+    }
+
+    /// Square edge (points) of the leading source-app icon in popup rows.
+    @Published public var popupIconSize: Double {
+        didSet {
+            let clamped = max(Self.minPopupIconSize, min(Self.maxPopupIconSize, popupIconSize))
+            if clamped != popupIconSize {
+                popupIconSize = clamped
+                return
+            }
+            UserDefaults.standard.set(popupIconSize, forKey: popupIconSizeKey)
         }
     }
 
@@ -251,6 +315,9 @@ public class SettingsManager: ObservableObject {
         popupShortcut = SettingsManager.loadPopupShortcut()
         maxHistoryCount = SettingsManager.loadMaxHistoryCount()
         popupPageSize = SettingsManager.loadPopupPageSize()
+        popupScreenPosition = SettingsManager.loadPopupScreenPosition()
+        popupFontSize = SettingsManager.loadPopupFontSize()
+        popupIconSize = SettingsManager.loadPopupIconSize()
         ignoredBundleIdentifiers = SettingsManager.loadIgnoredBundleIdentifiers()
         isMonitoringEnabled = SettingsManager.loadIsMonitoringEnabled()
         clipboardCheckInterval = SettingsManager.loadClipboardCheckInterval()
@@ -297,6 +364,26 @@ public class SettingsManager: ObservableObject {
         let raw = UserDefaults.standard.object(forKey: "popupPageSize") as? Int
         let value = raw ?? defaultPopupPageSize
         return max(minPopupPageSize, min(maxPopupPageSize, value))
+    }
+
+    private static func loadPopupScreenPosition() -> PopupScreenPosition {
+        guard let raw = UserDefaults.standard.string(forKey: "popupScreenPosition"),
+              let position = PopupScreenPosition(rawValue: raw) else {
+            return .mouse
+        }
+        return position
+    }
+
+    private static func loadPopupFontSize() -> Double {
+        let raw = UserDefaults.standard.object(forKey: "popupFontSize") as? Double
+        let value = raw ?? defaultPopupFontSize
+        return max(minPopupFontSize, min(maxPopupFontSize, value))
+    }
+
+    private static func loadPopupIconSize() -> Double {
+        let raw = UserDefaults.standard.object(forKey: "popupIconSize") as? Double
+        let value = raw ?? defaultPopupIconSize
+        return max(minPopupIconSize, min(maxPopupIconSize, value))
     }
 
     private static func loadIgnoredBundleIdentifiers() -> Set<String> {
@@ -411,6 +498,9 @@ public class SettingsManager: ObservableObject {
         popupShortcut = KeyboardShortcut.defaultPopupShortcut
         maxHistoryCount = Self.defaultMaxHistoryCount
         popupPageSize = Self.defaultPopupPageSize
+        popupScreenPosition = .mouse
+        popupFontSize = Self.defaultPopupFontSize
+        popupIconSize = Self.defaultPopupIconSize
         ignoredBundleIdentifiers = ClipboardItem.defaultIgnoredBundleIdentifiers
         isMonitoringEnabled = true
         clipboardCheckInterval = Self.defaultClipboardCheckInterval

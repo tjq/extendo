@@ -150,6 +150,22 @@ private struct GeneralPane: View {
                 }
             }
 
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Picker(L(.popupPositionLabel), selection: Binding(
+                        get: { settingsManager.popupScreenPosition },
+                        set: { settingsManager.popupScreenPosition = $0 }
+                    )) {
+                        ForEach(PopupScreenPosition.allCases, id: \.self) { position in
+                            Text(position.localizedTitle).tag(position)
+                        }
+                    }
+                    Text(L(.popupPositionHint))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+
             Section(L(.historySettings)) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
@@ -392,9 +408,47 @@ struct AppearancePane: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    sizeStepper(
+                        label: L(.appearanceTextSize),
+                        value: Binding(
+                            get: { settingsManager.popupFontSize },
+                            set: { settingsManager.popupFontSize = $0 }
+                        ),
+                        range: SettingsManager.minPopupFontSize...SettingsManager.maxPopupFontSize
+                    )
+                    sizeStepper(
+                        label: L(.appearanceIconSize),
+                        value: Binding(
+                            get: { settingsManager.popupIconSize },
+                            set: { settingsManager.popupIconSize = $0 }
+                        ),
+                        range: SettingsManager.minPopupIconSize...SettingsManager.maxPopupIconSize
+                    )
+                    Text(L(.appearanceSizesHint))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func sizeStepper(
+        label: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>
+    ) -> some View {
+        HStack {
+            Text(label)
+            Spacer()
+            Stepper(value: value, in: range, step: 1) {
+                Text("\(Int(value.wrappedValue)) pt")
+                    .font(.system(.body, design: .monospaced))
+                    .frame(minWidth: 50, alignment: .trailing)
+            }
+        }
     }
 
     /// One label-above-swatch column of the color row. A fixed-height slot
@@ -479,18 +533,18 @@ struct AppearancePreview: View {
         return HStack(spacing: 8) {
             if theme.showsSourceIcons {
                 Image(systemName: icon)
-                    .font(.system(size: 10))
+                    .font(.system(size: theme.iconSize * 0.5))
                     .foregroundColor(selected ? .accentColor : .secondary)
-                    .frame(width: 14)
+                    .frame(width: theme.iconSize * 0.7)
             }
             Text(text)
-                .font(.system(size: 12))
+                .font(.system(size: theme.itemFontSize))
                 .foregroundColor(theme.resolvedTextColor(isSelected: selected, isDarkAppearance: isDark))
                 .lineLimit(1)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
         .background(selected ? theme.selectionColor : Color.clear)
     }
 }

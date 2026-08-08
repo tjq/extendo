@@ -134,7 +134,9 @@ final class PopupCanvasTests: XCTestCase {
             highlight: settings.popupHighlightColorHex,
             text: settings.popupTextColorHex,
             richText: settings.popupShowsRichText,
-            icons: settings.popupShowsSourceIcons
+            icons: settings.popupShowsSourceIcons,
+            fontSize: settings.popupFontSize,
+            iconSize: settings.popupIconSize
         )
         defer {
             settings.popupThemePreset = saved.preset
@@ -144,6 +146,8 @@ final class PopupCanvasTests: XCTestCase {
             settings.popupTextColorHex = saved.text
             settings.popupShowsRichText = saved.richText
             settings.popupShowsSourceIcons = saved.icons
+            settings.popupFontSize = saved.fontSize
+            settings.popupIconSize = saved.iconSize
         }
 
         settings.popupThemePreset = .custom
@@ -155,6 +159,8 @@ final class PopupCanvasTests: XCTestCase {
         settings.popupTextColorHex = nil
         settings.popupShowsRichText = true
         settings.popupShowsSourceIcons = true
+        settings.popupFontSize = SettingsManager.defaultPopupFontSize
+        settings.popupIconSize = SettingsManager.defaultPopupIconSize
 
         try body()
     }

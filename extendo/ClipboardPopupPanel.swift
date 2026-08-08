@@ -231,9 +231,11 @@ class ClipboardPopupController {
 
         // Content height changes (the arrow padding on first show, search
         // narrowing, paging) move the top edge; an anchored panel must stay
-        // glued to the menu bar, so re-derive the origin from the anchor
-        // after every content change.
-        if anchored {
+        // glued to the menu bar and a corner-pinned panel to its corner, so
+        // re-derive the origin after every content change. Mouse-placed
+        // panels keep their origin — re-deriving would make them chase the
+        // pointer while the user types.
+        if anchored || SettingsManager.shared.popupScreenPosition != .mouse {
             positionPanel()
         }
     }
@@ -268,7 +270,7 @@ class ClipboardPopupController {
         if let button = anchorButton, let buttonWindow = button.window {
             positionPanelUnderStatusItem(panel, buttonWindow: buttonWindow)
         } else {
-            positionPanelAtMouse(panel)
+            positionPanelFloating(panel)
         }
     }
 
@@ -300,36 +302,21 @@ class ClipboardPopupController {
         }
     }
 
-    /// Hotkey mode: near the mouse pointer, clamped to the screen.
-    private func positionPanelAtMouse(_ panel: ClipboardPopupPanel) {
-        let panelSize = panel.frame.size
-
+    /// Hotkey mode: placed per the "popup position" setting — near the mouse
+    /// pointer (default) or pinned to a corner of the screen the pointer is
+    /// on, always clamped to that screen's visible frame.
+    private func positionPanelFloating(_ panel: ClipboardPopupPanel) {
         let anchor = NSEvent.mouseLocation
-        let horizontalOffset: CGFloat = 10
-        let verticalGap: CGFloat = 10
-
-        var x = anchor.x + horizontalOffset
-        var y = anchor.y - panelSize.height - verticalGap
-
         let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(anchor) }) ?? NSScreen.main
         guard let screen = targetScreen else { return }
 
-        let visibleFrame = screen.visibleFrame
-
-        if x + panelSize.width > visibleFrame.maxX {
-            x = visibleFrame.maxX - panelSize.width - 10
-        }
-        if x < visibleFrame.minX {
-            x = visibleFrame.minX + 10
-        }
-        if y < visibleFrame.minY {
-            y = anchor.y + verticalGap
-        }
-        if y + panelSize.height > visibleFrame.maxY {
-            y = visibleFrame.maxY - panelSize.height - 10
-        }
-
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        let origin = PopupScreenPlacement.origin(
+            position: SettingsManager.shared.popupScreenPosition,
+            panelSize: panel.frame.size,
+            visibleFrame: screen.visibleFrame,
+            mouseLocation: anchor
+        )
+        panel.setFrameOrigin(origin)
     }
 
     // MARK: - Event monitors
@@ -508,6 +495,74 @@ class ClipboardPopupController {
             selectedIndex = max(0, filteredIndices.count - 1)
         }
         updateView()
+    }
+}
+
+/// Pure geometry for the hotkey popup's on-screen placement, kept off the
+/// controller so corner pinning and mouse clamping are unit-testable
+/// without a panel or a live screen. Coordinates are AppKit-style
+/// (origin = bottom-left).
+enum PopupScreenPlacement {
+    /// Gap between a corner-pinned panel and the screen edge.
+    static let cornerMargin: CGFloat = 12
+    /// Offset from the pointer in mouse mode.
+    static let mouseGap: CGFloat = 10
+
+    static func origin(
+        position: PopupScreenPosition,
+        panelSize: CGSize,
+        visibleFrame: CGRect,
+        mouseLocation: CGPoint
+    ) -> CGPoint {
+        switch position {
+        case .mouse:
+            return mouseOrigin(panelSize: panelSize, visibleFrame: visibleFrame, mouseLocation: mouseLocation)
+        case .topLeft:
+            return CGPoint(
+                x: visibleFrame.minX + cornerMargin,
+                y: visibleFrame.maxY - panelSize.height - cornerMargin
+            )
+        case .topRight:
+            return CGPoint(
+                x: visibleFrame.maxX - panelSize.width - cornerMargin,
+                y: visibleFrame.maxY - panelSize.height - cornerMargin
+            )
+        case .bottomLeft:
+            return CGPoint(
+                x: visibleFrame.minX + cornerMargin,
+                y: visibleFrame.minY + cornerMargin
+            )
+        case .bottomRight:
+            return CGPoint(
+                x: visibleFrame.maxX - panelSize.width - cornerMargin,
+                y: visibleFrame.minY + cornerMargin
+            )
+        }
+    }
+
+    /// Below-right of the pointer, flipped above it when there's no room
+    /// underneath, clamped to the visible frame on every edge.
+    private static func mouseOrigin(
+        panelSize: CGSize,
+        visibleFrame: CGRect,
+        mouseLocation: CGPoint
+    ) -> CGPoint {
+        var x = mouseLocation.x + mouseGap
+        var y = mouseLocation.y - panelSize.height - mouseGap
+
+        if x + panelSize.width > visibleFrame.maxX {
+            x = visibleFrame.maxX - panelSize.width - mouseGap
+        }
+        if x < visibleFrame.minX {
+            x = visibleFrame.minX + mouseGap
+        }
+        if y < visibleFrame.minY {
+            y = mouseLocation.y + mouseGap
+        }
+        if y + panelSize.height > visibleFrame.maxY {
+            y = visibleFrame.maxY - panelSize.height - mouseGap
+        }
+        return CGPoint(x: x, y: y)
     }
 }
 

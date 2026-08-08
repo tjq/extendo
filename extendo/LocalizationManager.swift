@@ -99,6 +99,15 @@ enum LocalizedString: String, CaseIterable {
     case popupPageSize
     case popupPageSizeHint
 
+    // Popup position
+    case popupPositionLabel
+    case popupPositionHint
+    case popupPositionMouse
+    case popupPositionTopLeft
+    case popupPositionTopRight
+    case popupPositionBottomLeft
+    case popupPositionBottomRight
+
     // Settings panes
     case paneGeneral
     case paneShortcuts
@@ -131,6 +140,9 @@ enum LocalizedString: String, CaseIterable {
     case appearanceShowRichTextHint
     case appearanceShowSourceIcons
     case appearanceShowSourceIconsHint
+    case appearanceTextSize
+    case appearanceIconSize
+    case appearanceSizesHint
     case appearanceUseDefault
     case appearanceLowContrastWarning
     case appearancePreview
@@ -239,6 +251,13 @@ class LocalizationManager {
                 .itemCountPlural: "%d items",
                 .popupPageSize: "Items per page",
                 .popupPageSizeHint: "How many history items the popup shows at once. Flip between pages with the ← and → arrow keys.",
+                .popupPositionLabel: "Popup position",
+                .popupPositionHint: "Where the popup appears when summoned with the keyboard shortcut. Opened from the menu bar, it always drops down from the icon.",
+                .popupPositionMouse: "At the mouse pointer",
+                .popupPositionTopLeft: "Top left",
+                .popupPositionTopRight: "Top right",
+                .popupPositionBottomLeft: "Bottom left",
+                .popupPositionBottomRight: "Bottom right",
                 .paneGeneral: "General",
                 .paneShortcuts: "Shortcuts",
                 .paneSync: "Sync",
@@ -266,6 +285,9 @@ class LocalizationManager {
                 .appearanceShowRichTextHint: "When off, formatted snippets (RTF/HTML) are shown as plain text using the popup's text color.",
                 .appearanceShowSourceIcons: "Show app icons",
                 .appearanceShowSourceIconsHint: "Shows the icon of the app each item was copied from. Turn off for a more compact list.",
+                .appearanceTextSize: "Text size",
+                .appearanceIconSize: "Icon size",
+                .appearanceSizesHint: "Size of item text and app icons in the popup.",
                 .appearanceUseDefault: "Use default",
                 .appearanceLowContrastWarning: "This text color may be hard to read against the popup background or highlight.",
                 .appearancePreview: "Preview",

@@ -144,6 +144,13 @@ struct PopupTheme: Equatable {
     let showsRichText: Bool
     /// When false, rows drop their leading source-app icon for a denser list.
     let showsSourceIcons: Bool
+    /// Point size for item titles (and the search field).
+    let itemFontSize: CGFloat
+    /// Square edge of a row's leading source-app icon.
+    let iconSize: CGFloat
+
+    /// Point size for meta lines, section headers, and other secondary text.
+    var metaFontSize: CGFloat { max(9, itemFontSize - 2) }
 
     /// Component values mirroring the above, kept for contrast math.
     private let solidBackgroundRGBA: RGBA?
@@ -157,9 +164,13 @@ struct PopupTheme: Equatable {
         highlightColorHex: String? = nil,
         textColorHex: String? = nil,
         showsRichText: Bool = true,
-        showsSourceIcons: Bool = true
+        showsSourceIcons: Bool = true,
+        itemFontSize: CGFloat = CGFloat(SettingsManager.defaultPopupFontSize),
+        iconSize: CGFloat = CGFloat(SettingsManager.defaultPopupIconSize)
     ) {
         self.preset = preset
+        self.itemFontSize = itemFontSize
+        self.iconSize = iconSize
         let customRGBA = RGBA(hex: customColorHex)
             ?? RGBA(hex: SettingsManager.defaultPopupCustomColorHex)!
         self.customColor = Color(.sRGB, red: customRGBA.r, green: customRGBA.g, blue: customRGBA.b, opacity: 1)
@@ -205,7 +216,9 @@ struct PopupTheme: Equatable {
             highlightColorHex: settings.popupHighlightColorHex,
             textColorHex: settings.popupTextColorHex,
             showsRichText: settings.popupShowsRichText,
-            showsSourceIcons: settings.popupShowsSourceIcons
+            showsSourceIcons: settings.popupShowsSourceIcons,
+            itemFontSize: CGFloat(settings.popupFontSize),
+            iconSize: CGFloat(settings.popupIconSize)
         )
     }
 

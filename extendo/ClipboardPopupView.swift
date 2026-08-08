@@ -7,7 +7,7 @@ struct ClipboardPopupView: View {
     /// within it: SwiftUI does not shrink content to fit a fixed frame, it
     /// centers the oversized content and lets the clip shape eat both edges
     /// (which is how the row icons used to disappear off the left side).
-    static let width: CGFloat = 440
+    static let width: CGFloat = 400
     /// Horizontal inset shared by every row, so fit math can subtract it.
     static let horizontalPadding: CGFloat = 12
     /// Fallback cap on the item list's height, used by call sites that don't
@@ -75,7 +75,7 @@ struct ClipboardPopupView: View {
                 ))
                 .textFieldStyle(.plain)
                 .focused($searchFocused)
-                .font(.system(size: 13))
+                .font(.system(size: theme.itemFontSize))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -95,7 +95,7 @@ struct ClipboardPopupView: View {
                             ForEach(rowGroups) { group in
                                 if let title = group.title {
                                     Text(title)
-                                        .font(.system(size: 11, weight: .semibold))
+                                        .font(.system(size: theme.metaFontSize, weight: .semibold))
                                         .foregroundColor(.secondary)
                                         .padding(.horizontal, 12)
                                         .padding(.top, 8)
@@ -405,7 +405,7 @@ struct ClipboardItemRow: View {
 
     var body: some View {
         Button(action: onSelect) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 leadingIcon
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -421,7 +421,7 @@ struct ClipboardItemRow: View {
                 if isHovered || isSelected {
                     Button(action: onTogglePin) {
                         Image(systemName: item.isPinned ? "pin.slash" : "pin")
-                            .font(.system(size: 11))
+                            .font(.system(size: theme.metaFontSize))
                             .foregroundColor(.secondary)
                     }
                     .buttonStyle(.plain)
@@ -429,7 +429,7 @@ struct ClipboardItemRow: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
             .background(backgroundColor)
             .contentShape(Rectangle())
         }
@@ -440,11 +440,9 @@ struct ClipboardItemRow: View {
 
     // MARK: - Leading icon (source app)
 
-    /// Fixed slot width for the leading icon. Fixed (not flexible) so the
+    /// The icon's slot is fixed to `theme.iconSize` (not flexible) so the
     /// icon is never the thing that gets squeezed when a row is tight — the
     /// title text compresses instead.
-    static let iconSize: CGFloat = 28
-
     @ViewBuilder
     private var leadingIcon: some View {
         if theme.showsSourceIcons {
@@ -458,12 +456,12 @@ struct ClipboardItemRow: View {
                         .fill(Color.primary.opacity(0.06))
                         .overlay(
                             kindIcon
-                                .font(.system(size: 12))
+                                .font(.system(size: theme.iconSize * 0.45))
                                 .foregroundColor(.secondary)
                         )
                 }
             }
-            .frame(width: Self.iconSize, height: Self.iconSize)
+            .frame(width: theme.iconSize, height: theme.iconSize)
             .layoutPriority(1)
         }
     }
@@ -475,9 +473,9 @@ struct ClipboardItemRow: View {
         if linkURL != nil {
             HStack(spacing: 5) {
                 Image(systemName: "link")
-                    .font(.system(size: 11))
+                    .font(.system(size: theme.metaFontSize))
                 Text(titleText)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: theme.itemFontSize, weight: .medium))
                     .lineLimit(1)
             }
             .foregroundColor(.accentColor)
@@ -485,11 +483,11 @@ struct ClipboardItemRow: View {
                   theme.showsRichText,
                   let attributed = item.loadAttributedPreview(from: blobDirectory) {
             Text(attributed)
-                .font(.system(size: 13))
+                .font(.system(size: theme.itemFontSize))
                 .lineLimit(1)
         } else {
             Text(titleText)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: theme.itemFontSize, weight: .medium))
                 .foregroundColor(itemTextColor)
                 .lineLimit(1)
         }
@@ -512,7 +510,7 @@ struct ClipboardItemRow: View {
                     .foregroundColor(.accentColor)
             }
             Text(metaText)
-                .font(.system(size: 11, design: .monospaced))
+                .font(.system(size: theme.metaFontSize, design: .monospaced))
                 .foregroundColor(.secondary)
                 .lineLimit(1)
         }
@@ -600,13 +598,17 @@ struct ClipboardItemRow: View {
         return String(raw.prefix(limit)) + "…"
     }
 
+    /// Image previews get a slightly larger slot than the leading app icon so
+    /// they stay recognizable at small icon sizes.
+    private var thumbnailSize: CGFloat { theme.iconSize + 8 }
+
     @ViewBuilder
     private var imageThumbnail: some View {
         if let image = item.loadImage(from: blobDirectory) {
             Image(nsImage: image)
                 .resizable()
                 .aspectRatio(contentMode: .fill)
-                .frame(width: 36, height: 36)
+                .frame(width: thumbnailSize, height: thumbnailSize)
                 .background(Color.primary.opacity(0.04))
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(
@@ -615,9 +617,9 @@ struct ClipboardItemRow: View {
                 )
         } else {
             Image(systemName: "photo")
-                .font(.system(size: 16))
+                .font(.system(size: thumbnailSize * 0.45))
                 .foregroundColor(.secondary)
-                .frame(width: 36, height: 36)
+                .frame(width: thumbnailSize, height: thumbnailSize)
         }
     }
 
@@ -627,10 +629,10 @@ struct ClipboardItemRow: View {
             Image(nsImage: NSWorkspace.shared.icon(forFile: first.path))
                 .resizable()
                 .aspectRatio(contentMode: .fit)
-                .frame(width: 24, height: 24)
+                .frame(width: theme.iconSize, height: theme.iconSize)
         } else {
             Image(systemName: "doc")
-                .font(.system(size: 14))
+                .font(.system(size: theme.iconSize * 0.6))
                 .foregroundColor(.secondary)
         }
     }
