@@ -213,7 +213,8 @@ class ClipboardPopupController {
             onQuit: (anchored && onQuit != nil) ? { [weak self] in
                 self?.onQuit?()
             } : nil,
-            arrowMidX: arrowMidX
+            arrowMidX: arrowMidX,
+            maxListHeight: availableListHeight()
         )
 
         if hostingView == nil {
@@ -235,6 +236,28 @@ class ClipboardPopupController {
         if anchored {
             positionPanel()
         }
+    }
+
+    /// How tall the popup's item list may grow: the target screen's visible
+    /// height minus an allowance for the popup chrome (header, search field,
+    /// footer, arrow notch). A full page shows without scrolling; the list
+    /// only scrolls again when a large page size meets a short screen.
+    /// Deliberately conservative — `positionPanelUnderStatusItem` doesn't
+    /// clamp the panel's bottom edge, so the allowance is what keeps an
+    /// anchored panel on screen.
+    private func availableListHeight() -> CGFloat {
+        let screen: NSScreen?
+        if let buttonWindow = anchorButton?.window {
+            screen = buttonWindow.screen ?? NSScreen.main
+        } else {
+            let mouse = NSEvent.mouseLocation
+            screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main
+        }
+        guard let visibleHeight = screen?.visibleFrame.height else {
+            return ClipboardPopupView.defaultMaxListHeight
+        }
+        let chromeAllowance: CGFloat = 130
+        return max(240, visibleHeight - chromeAllowance)
     }
 
     // MARK: - Positioning

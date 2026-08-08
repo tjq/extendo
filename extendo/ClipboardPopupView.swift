@@ -10,6 +10,10 @@ struct ClipboardPopupView: View {
     static let width: CGFloat = 440
     /// Horizontal inset shared by every row, so fit math can subtract it.
     static let horizontalPadding: CGFloat = 12
+    /// Fallback cap on the item list's height, used by call sites that don't
+    /// pass one (previews, screenshot renders). Tall enough that a
+    /// default-sized page (10 items) never scrolls.
+    static let defaultMaxListHeight: CGFloat = 600
 
     let items: [ClipboardItem]
     let selectedIndex: Int
@@ -33,6 +37,11 @@ struct ClipboardPopupView: View {
     var onClearAll: (() -> Void)? = nil
     var onQuit: (() -> Void)? = nil
     var arrowMidX: CGFloat? = nil
+    /// Height cap for the item list. The shipping popup passes a value derived
+    /// from the target screen so a whole page always fits without scrolling;
+    /// the ScrollView behind it is a safety valve for small screens combined
+    /// with a large "items per page" setting.
+    var maxListHeight: CGFloat = ClipboardPopupView.defaultMaxListHeight
 
     @FocusState private var searchFocused: Bool
     @ObservedObject private var settings = SettingsManager.shared
@@ -108,7 +117,7 @@ struct ClipboardPopupView: View {
                         }
                         .padding(.vertical, 4)
                     }
-                    .frame(maxHeight: 360)
+                    .frame(maxHeight: maxListHeight)
                     .onChange(of: selectedIndex) { _, newValue in
                         guard newValue >= 0 && newValue < items.count else { return }
                         withAnimation(.linear(duration: 0.08)) {

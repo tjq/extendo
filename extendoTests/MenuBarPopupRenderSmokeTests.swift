@@ -39,33 +39,7 @@ final class MenuBarPopupRenderSmokeTests: XCTestCase {
         )
         .padding(16)
 
-        let hosting = NSHostingView(rootView: view)
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 640),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
-        )
-        window.contentView = hosting
-        window.orderBack(nil)
-        defer { window.orderOut(nil) }
-
-        // Let SwiftUI run a layout pass before caching.
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
-
-        let bounds = hosting.bounds
-        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: bounds) else {
-            XCTFail("Couldn't create bitmap rep")
-            return
-        }
-        hosting.cacheDisplay(in: bounds, to: rep)
-        guard let png = rep.representation(using: .png, properties: [:]) else {
-            XCTFail("Couldn't encode PNG")
-            return
-        }
-        let url = Self.outputDir.appendingPathComponent("menubar-popup.png")
-        try png.write(to: url)
-        print("MENUBAR_POPUP_SMOKE=\(url.path)")
+        try renderPNG(view, named: "menubar-popup.png", key: "MENUBAR_POPUP_SMOKE")
     }
 
     /// The hotkey popup at its widest: no header (so the item count sits in
@@ -130,13 +104,47 @@ final class MenuBarPopupRenderSmokeTests: XCTestCase {
         try renderPNG(view, named: "popup-no-icons.png", key: "NO_ICONS_POPUP_SMOKE")
     }
 
+    /// A full page must fit without internal scrolling. The list's height cap
+    /// used to be a fixed 360pt, which forced a default page (10 items) to
+    /// scroll; now the cap is screen-derived and the popup grows instead.
+    /// Five extra rows must add roughly five rows of height — under the old
+    /// clamp the 10-item popup stopped growing and the delta collapsed.
+    func testPopupGrowsToFitFullPageWithoutScrolling() {
+        let now = Date()
+        func fittingHeight(itemCount: Int) -> CGFloat {
+            let items = (0..<itemCount).map {
+                item("row \($0) — some clipboard text", createdAt: now.addingTimeInterval(-Double($0) * 60), source: "com.googlecode.iterm2")
+            }
+            let view = ClipboardPopupView(
+                items: items,
+                selectedIndex: 0,
+                searchQuery: "",
+                blobDirectory: nil,
+                onSearchChange: { _ in },
+                onSelect: { _ in },
+                onTogglePin: { _ in }
+            )
+            return NSHostingView(rootView: view).fittingSize.height
+        }
+
+        let five = fittingHeight(itemCount: 5)
+        let ten = fittingHeight(itemCount: 10)
+        XCTAssertGreaterThan(ten - five, 5 * 35, "popup should grow by ~5 rows, not clamp and scroll")
+    }
+
     // MARK: - Render helper
 
     @discardableResult
     private func renderPNG<V: View>(_ view: V, named filename: String, key: String) throws -> URL {
         let hosting = NSHostingView(rootView: view)
+        // Size the window to the popup's fitting size, the same way the
+        // shipping panel does (`panel.setContentSize(hostingView.fittingSize)`).
+        // A fixed oversized window would let the list's ScrollView greedily
+        // stretch to its height cap, rendering a blank band the real popup
+        // never shows.
+        hosting.frame = NSRect(origin: .zero, size: hosting.fittingSize)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 640),
+            contentRect: hosting.frame,
             styleMask: [.titled],
             backing: .buffered,
             defer: false
