@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/extendo-spin.gif" width="200" alt="extendo logo — spinning 3D e" />
+</p>
+
 # extendo
 
 [![CI](https://github.com/tjq/extendo/actions/workflows/ci.yml/badge.svg)](https://github.com/tjq/extendo/actions/workflows/ci.yml)
