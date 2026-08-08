@@ -45,7 +45,6 @@ agent/
 # Local working notes — kept on disk for agent sessions, versioned in the
 # private extendo-meta repo (docs/), not published here.
 CLAUDE.md
-docs/
 
 # Python bytecode
 __pycache__/
