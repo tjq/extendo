@@ -355,8 +355,10 @@ class ClipboardManager {
 
     // MARK: - Pasting
 
-    /// Set the system pasteboard to the item at `index` so the user can paste
-    /// it with Cmd+V. Posts `.clipboardItemSet` for UI feedback.
+    /// Set the system pasteboard to the item at `index`. When auto-paste is
+    /// enabled and the app is trusted for Accessibility, a synthesized
+    /// Cmd+V follows automatically; otherwise the user pastes manually.
+    /// Posts `.clipboardItemSet` for UI feedback.
     ///
     /// - Parameter asPlainText: When true, only the plain-text representation
     ///   is written to the pasteboard, dropping any RTF/HTML/image data.

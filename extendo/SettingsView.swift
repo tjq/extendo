@@ -642,7 +642,18 @@ struct AppearancePane: View {
                         set: { settingsManager.menuBarIconStyle = $0 }
                     )) {
                         ForEach(MenuBarIconStyle.allCases, id: \.self) { style in
-                            Image(systemName: style.symbolName).tag(style)
+                            if style == .clipboard {
+                                // The real status item uses a custom-drawn
+                                // stretched "e" glyph here, not an SF Symbol —
+                                // approximate it so the swatch matches what
+                                // actually shows in the menu bar.
+                                Text("e")
+                                    .font(.system(size: 15, weight: .bold, design: .default))
+                                    .frame(width: 18)
+                                    .tag(style)
+                            } else {
+                                Image(systemName: style.symbolName).tag(style)
+                            }
                         }
                     }
                     .settingsSearchAnchor("appearance.menuBarIcon")

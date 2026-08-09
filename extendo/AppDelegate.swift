@@ -563,8 +563,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func statusBarIcon(for style: MenuBarIconStyle) -> NSImage? {
         guard style != .clipboard else { return createStatusBarIcon() }
         let image = NSImage(systemSymbolName: style.symbolName, accessibilityDescription: L(.clipboardHistory))
-        image?.isTemplate = true
-        return image
+        let config = NSImage.SymbolConfiguration(pointSize: 16, weight: .regular)
+        let configured = image?.withSymbolConfiguration(config)
+        configured?.isTemplate = true
+        return configured
     }
 
     private func createStatusBarIcon() -> NSImage? {

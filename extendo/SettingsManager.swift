@@ -87,8 +87,10 @@ public enum MenuBarIconStyle: String, Codable, CaseIterable {
     /// SF Symbol name for this style. `.clipboard` means "use the app's
     /// custom drawn icon" instead — `AppDelegate.createStatusBarIcon()`'s
     /// stretched "e" glyph, not a system symbol — so this value is never
-    /// read on that path. It still returns a real symbol name so the
-    /// property stays total rather than partial.
+    /// read when rendering the actual status item. The settings picker does
+    /// read it, though, to draw a symbol-shaped swatch for every case; it
+    /// still returns a real symbol name so the property stays total rather
+    /// than partial.
     public var symbolName: String {
         switch self {
         case .clipboard: return "clipboard"
@@ -205,8 +207,9 @@ public class SettingsManager: ObservableObject {
         }
     }
 
-    /// When true, quitting the app wipes the whole history — pinned items
-    /// included — so nothing survives on disk between sessions.
+    /// When true, quitting the app clears unpinned history items on this Mac
+    /// only. Pinned items are untouched, and any other devices synced via
+    /// iCloud keep their own copies — this does not wipe history everywhere.
     @Published public var clearHistoryOnQuit: Bool {
         didSet {
             UserDefaults.standard.set(clearHistoryOnQuit, forKey: clearHistoryOnQuitKey)
