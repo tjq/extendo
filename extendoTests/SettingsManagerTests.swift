@@ -582,9 +582,9 @@ final class SettingsManagerTests: XCTestCase {
     }
 
     func testAddIgnoredContentPatternAcceptsValidRegex() {
-        let accepted = sut.addIgnoredContentPattern("ghp_[A-Za-z0-9]{20,}")
+        let result = sut.addIgnoredContentPattern("ghp_[A-Za-z0-9]{20,}")
 
-        XCTAssertTrue(accepted)
+        XCTAssertEqual(result, .added)
         XCTAssertEqual(sut.ignoredContentPatterns, ["ghp_[A-Za-z0-9]{20,}"])
     }
 
@@ -596,9 +596,9 @@ final class SettingsManagerTests: XCTestCase {
     }
 
     func testAddIgnoredContentPatternTrimsWhitespace() {
-        let accepted = sut.addIgnoredContentPattern("  secret  ")
+        let result = sut.addIgnoredContentPattern("  secret  ")
 
-        XCTAssertTrue(accepted)
+        XCTAssertEqual(result, .added)
         XCTAssertEqual(sut.ignoredContentPatterns, ["secret"])
     }
 
@@ -606,23 +606,41 @@ final class SettingsManagerTests: XCTestCase {
     /// regex must never be written to disk, or every later capture would
     /// crash (or silently no-op) trying to compile it.
     func testAddIgnoredContentPatternRejectsInvalidRegex() {
-        let accepted = sut.addIgnoredContentPattern("[")
+        let result = sut.addIgnoredContentPattern("[")
 
-        XCTAssertFalse(accepted)
+        XCTAssertEqual(result, .invalid)
         XCTAssertTrue(sut.ignoredContentPatterns.isEmpty)
         XCTAssertEqual(UserDefaults.standard.array(forKey: "ignoredContentPatterns") as? [String], [])
     }
 
     func testAddIgnoredContentPatternRejectsEmpty() {
-        XCTAssertFalse(sut.addIgnoredContentPattern(""))
-        XCTAssertFalse(sut.addIgnoredContentPattern("   "))
+        XCTAssertEqual(sut.addIgnoredContentPattern(""), .empty)
+        XCTAssertEqual(sut.addIgnoredContentPattern("   "), .empty)
         XCTAssertTrue(sut.ignoredContentPatterns.isEmpty)
     }
 
+    /// The bug this guards against: a `Bool` return can't distinguish "this
+    /// pattern doesn't compile" from "you already added this pattern", so a
+    /// user re-adding a perfectly valid pattern would be told it's invalid.
     func testAddIgnoredContentPatternRejectsDuplicate() {
-        XCTAssertTrue(sut.addIgnoredContentPattern("secret"))
-        XCTAssertFalse(sut.addIgnoredContentPattern("secret"))
+        XCTAssertEqual(sut.addIgnoredContentPattern("secret"), .added)
+        XCTAssertEqual(sut.addIgnoredContentPattern("secret"), .duplicate)
         XCTAssertEqual(sut.ignoredContentPatterns, ["secret"])
+    }
+
+    /// `contentPatternErrorMessage` (`SettingsView.swift`) is the pure
+    /// function `BlocklistPane` uses to pick the message it shows below the
+    /// add row; asserted here at the enum level per the same reasoning as
+    /// every other settings test in this file — `BlocklistPane` itself is a
+    /// private SwiftUI view, not something XCTest can drive directly, but
+    /// the message-selection logic was deliberately extracted to a
+    /// non-private free function so this mapping is still directly
+    /// testable without rendering the view.
+    func testContentPatternErrorMessageDistinguishesDuplicateFromInvalid() {
+        XCTAssertEqual(contentPatternErrorMessage(for: .duplicate), .contentPatternDuplicate)
+        XCTAssertEqual(contentPatternErrorMessage(for: .invalid), .contentPatternInvalid)
+        XCTAssertNil(contentPatternErrorMessage(for: .added))
+        XCTAssertNil(contentPatternErrorMessage(for: .empty))
     }
 
     func testRemoveIgnoredContentPattern() {

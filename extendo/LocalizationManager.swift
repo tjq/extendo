@@ -97,6 +97,7 @@ enum LocalizedString: String, CaseIterable {
     case contentPatternsCaption
     case contentPatternAddPlaceholder
     case contentPatternInvalid
+    case contentPatternDuplicate
 
     // Monitoring + skip-next-copy
     case skipNextCopy
@@ -305,6 +306,7 @@ class LocalizationManager {
                 .contentPatternsCaption: "Clipboard text matching any of these regular expressions is never recorded.",
                 .contentPatternAddPlaceholder: "Regular expression",
                 .contentPatternInvalid: "Not a valid regular expression",
+                .contentPatternDuplicate: "Already in the list.",
                 .removeBundleID: "Remove",
                 .skipNextCopy: "Skip Next Copy",
                 .skipNextCopyHint: "The next thing you copy won't be saved to history. Tip: hold Option and click the menu bar icon for the same effect.",

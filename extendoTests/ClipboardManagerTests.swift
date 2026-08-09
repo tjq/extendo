@@ -638,6 +638,31 @@ final class ClipboardManagerTests: XCTestCase {
         XCTAssertFalse(ClipboardManager.matchesIgnoredPattern(Self.fakeGithubToken, patterns: []))
     }
 
+    // MARK: - Bounded-input mitigation (matching only scans a prefix)
+
+    /// Proves the cap is real: a match placed entirely past the
+    /// `maxPatternMatchLength` boundary must NOT be found. Without this, a
+    /// regression that widened or dropped the cap would pass every other
+    /// matcher test (they all match near the start of the string).
+    func testMatchesIgnoredPatternDoesNotMatchContentBeyondTheBoundary() throws {
+        let regex = try XCTUnwrap(try? NSRegularExpression(pattern: Self.ignoredPatternGithubToken))
+        let padding = String(repeating: "x", count: ClipboardManager.maxPatternMatchLength + 10)
+        let text = padding + Self.fakeGithubToken
+
+        XCTAssertFalse(ClipboardManager.matchesIgnoredPattern(text, patterns: [regex]))
+    }
+
+    /// The other half of the guarantee: content the cap is meant to catch —
+    /// a token right at the start of an otherwise huge paste — still
+    /// matches, so the cap trims cost without breaking the common case.
+    func testMatchesIgnoredPatternStillMatchesATokenAtTheStartOfAHugeString() throws {
+        let regex = try XCTUnwrap(try? NSRegularExpression(pattern: Self.ignoredPatternGithubToken))
+        let padding = String(repeating: "x", count: ClipboardManager.maxPatternMatchLength * 4)
+        let text = Self.fakeGithubToken + padding
+
+        XCTAssertTrue(ClipboardManager.matchesIgnoredPattern(text, patterns: [regex]))
+    }
+
     func testShouldCaptureItemRejectsTextMatchingAnIgnoredPattern() {
         SettingsManager.shared.addIgnoredContentPattern(Self.ignoredPatternGithubToken)
         sut = ClipboardManager(storageDirectory: tempDir)

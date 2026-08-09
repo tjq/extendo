@@ -336,13 +336,38 @@ class ClipboardManager {
         return !looksSensitive(item)
     }
 
-    /// Whether `text` matches any of `patterns`, checked over its full range.
-    /// Extracted as a static, pure function so pattern logic is directly
-    /// testable without spinning up a `ClipboardManager`.
+    /// How much of `searchableText` a pattern match evaluates, in characters.
+    /// `NSRegularExpression` has no evaluation timeout, so this is a
+    /// bounded-input mitigation rather than a real one: a copy can be up to
+    /// `maxItemBytes` (50MB by default), and `firstMatch` runs on the main
+    /// thread inside `checkForChanges`'s poll — an unbounded scan over that
+    /// much text would hang the UI, including the Settings window someone
+    /// would need to open to remove the offending pattern. A prefix, not a
+    /// sample from elsewhere in the text, by design: the things these
+    /// patterns exist to catch — tokens, API keys, URLs, filenames — appear
+    /// at the start of `searchableText`, so matching is a prefix scan on
+    /// purpose, not an approximation of a full scan.
+    static let maxPatternMatchLength = 4096
+
+    /// Whether `text` matches any of `patterns`, checked over the first
+    /// `maxPatternMatchLength` characters. Extracted as a static, pure
+    /// function so pattern logic is directly testable without spinning up a
+    /// `ClipboardManager`.
+    ///
+    /// Residual risk, accepted rather than solved: capping the input bounds
+    /// the *amount* of text scanned, not the *cost* of scanning it — a
+    /// deliberately catastrophic pattern (`^(a+)+$` against a long non-match)
+    /// can still burn CPU against the 4KB prefix. These patterns are the
+    /// user's own local configuration, not attacker-supplied, so that
+    /// residual cost is accepted rather than engineered away (which would
+    /// mean either banning backtracking regex features or running matches
+    /// off the main thread with a hard timeout — both bigger changes than
+    /// this feature warrants).
     static func matchesIgnoredPattern(_ text: String, patterns: [NSRegularExpression]) -> Bool {
         guard !patterns.isEmpty else { return false }
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        return patterns.contains { $0.firstMatch(in: text, range: range) != nil }
+        let scanned = String(text.prefix(maxPatternMatchLength))
+        let range = NSRange(scanned.startIndex..<scanned.endIndex, in: scanned)
+        return patterns.contains { $0.firstMatch(in: scanned, range: range) != nil }
     }
 
     /// Whether the content-sensitivity classifier considers this item a secret.

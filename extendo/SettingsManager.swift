@@ -138,6 +138,18 @@ public enum MenuBarIconStyle: String, Codable, CaseIterable {
     }
 }
 
+/// Result of `SettingsManager.addIgnoredContentPattern(_:)`. A plain `Bool`
+/// can't tell "already in the list" apart from "doesn't compile as a regex" —
+/// and the settings UI shows a different message for each, so collapsing
+/// them would mean telling a user re-adding a perfectly valid pattern that
+/// it's invalid.
+public enum PatternAddResult: Equatable {
+    case added
+    case empty
+    case duplicate
+    case invalid
+}
+
 public class SettingsManager: ObservableObject {
     public static let shared = SettingsManager()
 
@@ -906,12 +918,13 @@ public class SettingsManager: ObservableObject {
     /// `NSRegularExpression` — mirroring the defensive pattern used for the
     /// popup color hex fields: an unparseable value never gets persisted.
     @discardableResult
-    public func addIgnoredContentPattern(_ pattern: String) -> Bool {
+    public func addIgnoredContentPattern(_ pattern: String) -> PatternAddResult {
         let trimmed = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !ignoredContentPatterns.contains(trimmed) else { return false }
-        guard (try? NSRegularExpression(pattern: trimmed)) != nil else { return false }
+        guard !trimmed.isEmpty else { return .empty }
+        guard !ignoredContentPatterns.contains(trimmed) else { return .duplicate }
+        guard (try? NSRegularExpression(pattern: trimmed)) != nil else { return .invalid }
         ignoredContentPatterns.append(trimmed)
-        return true
+        return .added
     }
 
     public func removeIgnoredContentPattern(_ pattern: String) {

@@ -1103,7 +1103,7 @@ private struct BlocklistPane: View {
     @EnvironmentObject private var highlight: SettingsHighlightState
     @State private var newBundleID: String = ""
     @State private var newContentPattern: String = ""
-    @State private var contentPatternIsInvalid: Bool = false
+    @State private var contentPatternError: LocalizedString?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -1155,22 +1155,21 @@ private struct BlocklistPane: View {
                         TextField(L(.contentPatternAddPlaceholder), text: $newContentPattern)
                             .textFieldStyle(.roundedBorder)
                             .onChange(of: newContentPattern) { _, _ in
-                                contentPatternIsInvalid = false
+                                contentPatternError = nil
                             }
                         Button(L(.addBundleID)) {
-                            if settingsManager.addIgnoredContentPattern(newContentPattern) {
+                            let result = settingsManager.addIgnoredContentPattern(newContentPattern)
+                            if result == .added {
                                 newContentPattern = ""
-                                contentPatternIsInvalid = false
-                            } else {
-                                contentPatternIsInvalid = true
                             }
+                            contentPatternError = contentPatternErrorMessage(for: result)
                         }
                         .disabled(newContentPattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                     .settingsSearchAnchor("blocklist.contentPatterns")
 
-                    if contentPatternIsInvalid {
-                        Text(L(.contentPatternInvalid))
+                    if let contentPatternError {
+                        Text(L(contentPatternError))
                             .font(.caption)
                             .foregroundColor(.red)
                     }
@@ -1214,6 +1213,24 @@ private struct BlocklistPane: View {
                 }
             }
         }
+    }
+}
+
+/// Maps a `SettingsManager.addIgnoredContentPattern` outcome to the message
+/// `BlocklistPane` shows below the add row, or `nil` for no message.
+/// `.empty` has no message of its own — the Add button stays disabled while
+/// the field is empty, so this case is defensive (a `paste`-and-submit race,
+/// say) rather than a path the UI normally exercises. Extracted as a plain,
+/// non-private function (rather than inlined in the view) so the
+/// error/no-error decision is directly testable without rendering SwiftUI.
+func contentPatternErrorMessage(for result: PatternAddResult) -> LocalizedString? {
+    switch result {
+    case .added, .empty:
+        return nil
+    case .duplicate:
+        return .contentPatternDuplicate
+    case .invalid:
+        return .contentPatternInvalid
     }
 }
 
