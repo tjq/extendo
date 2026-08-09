@@ -47,6 +47,35 @@ public enum PopupScreenPosition: String, Codable, CaseIterable {
     }
 }
 
+/// How long unpinned history items are kept before they're pruned
+/// automatically. Raw values are persisted in UserDefaults — don't rename
+/// cases without a migration. Pinned items are never pruned.
+public enum HistoryRetentionPeriod: String, Codable, CaseIterable {
+    case day
+    case week
+    case month
+    case forever
+
+    /// How old an item may get before it expires; `nil` means "never expires".
+    public var maxAge: TimeInterval? {
+        switch self {
+        case .day: return 86_400
+        case .week: return 604_800
+        case .month: return 2_592_000
+        case .forever: return nil
+        }
+    }
+
+    public var localizedTitle: String {
+        switch self {
+        case .day: return L(.retentionDay)
+        case .week: return L(.retentionWeek)
+        case .month: return L(.retentionMonth)
+        case .forever: return L(.retentionForever)
+        }
+    }
+}
+
 public class SettingsManager: ObservableObject {
     public static let shared = SettingsManager()
 
@@ -71,6 +100,8 @@ public class SettingsManager: ObservableObject {
     private let popupScreenPositionKey = "popupScreenPosition"
     private let popupFontSizeKey = "popupFontSize"
     private let popupIconSizeKey = "popupIconSize"
+    private let historyRetentionPeriodKey = "historyRetentionPeriod"
+    private let clearHistoryOnQuitKey = "clearHistoryOnQuit"
 
     public static let defaultMaxHistoryCount = 200
     public static let minHistoryCount = 5
@@ -120,6 +151,23 @@ public class SettingsManager: ObservableObject {
             }
             UserDefaults.standard.set(maxHistoryCount, forKey: maxHistoryCountKey)
             NotificationCenter.default.post(name: .historyCapDidChange, object: nil)
+        }
+    }
+
+    /// How long unpinned items survive before being pruned. Independent of
+    /// `maxHistoryCount`: an item has to satisfy both rules to stay.
+    @Published public var historyRetentionPeriod: HistoryRetentionPeriod {
+        didSet {
+            UserDefaults.standard.set(historyRetentionPeriod.rawValue, forKey: historyRetentionPeriodKey)
+            NotificationCenter.default.post(name: .historyRetentionDidChange, object: nil)
+        }
+    }
+
+    /// When true, quitting the app wipes the whole history — pinned items
+    /// included — so nothing survives on disk between sessions.
+    @Published public var clearHistoryOnQuit: Bool {
+        didSet {
+            UserDefaults.standard.set(clearHistoryOnQuit, forKey: clearHistoryOnQuitKey)
         }
     }
 
@@ -315,6 +363,8 @@ public class SettingsManager: ObservableObject {
         popupShortcut = SettingsManager.loadPopupShortcut()
         maxHistoryCount = SettingsManager.loadMaxHistoryCount()
         popupPageSize = SettingsManager.loadPopupPageSize()
+        historyRetentionPeriod = SettingsManager.loadHistoryRetentionPeriod()
+        clearHistoryOnQuit = SettingsManager.loadClearHistoryOnQuit()
         popupScreenPosition = SettingsManager.loadPopupScreenPosition()
         popupFontSize = SettingsManager.loadPopupFontSize()
         popupIconSize = SettingsManager.loadPopupIconSize()
@@ -364,6 +414,23 @@ public class SettingsManager: ObservableObject {
         let raw = UserDefaults.standard.object(forKey: "popupPageSize") as? Int
         let value = raw ?? defaultPopupPageSize
         return max(minPopupPageSize, min(maxPopupPageSize, value))
+    }
+
+    /// Non-private (unlike its siblings) so tests can exercise the
+    /// unrecognized-raw-value fallback without rebuilding the singleton.
+    static func loadHistoryRetentionPeriod() -> HistoryRetentionPeriod {
+        guard let raw = UserDefaults.standard.string(forKey: "historyRetentionPeriod"),
+              let period = HistoryRetentionPeriod(rawValue: raw) else {
+            // Default: keep everything. Silently deleting a user's history is
+            // the kind of thing that has to be opted into.
+            return .forever
+        }
+        return period
+    }
+
+    private static func loadClearHistoryOnQuit() -> Bool {
+        // Default: off.
+        return UserDefaults.standard.bool(forKey: "clearHistoryOnQuit")
     }
 
     private static func loadPopupScreenPosition() -> PopupScreenPosition {
@@ -498,6 +565,8 @@ public class SettingsManager: ObservableObject {
         popupShortcut = KeyboardShortcut.defaultPopupShortcut
         maxHistoryCount = Self.defaultMaxHistoryCount
         popupPageSize = Self.defaultPopupPageSize
+        historyRetentionPeriod = .forever
+        clearHistoryOnQuit = false
         popupScreenPosition = .mouse
         popupFontSize = Self.defaultPopupFontSize
         popupIconSize = Self.defaultPopupIconSize
@@ -560,6 +629,7 @@ public class SettingsManager: ObservableObject {
 extension Notification.Name {
     public static let shortcutsDidChange = Notification.Name("shortcutsDidChange")
     public static let historyCapDidChange = Notification.Name("historyCapDidChange")
+    public static let historyRetentionDidChange = Notification.Name("historyRetentionDidChange")
     public static let monitoringStateDidChange = Notification.Name("monitoringStateDidChange")
     public static let pollIntervalDidChange = Notification.Name("pollIntervalDidChange")
     public static let cloudSyncStateDidChange = Notification.Name("cloudSyncStateDidChange")

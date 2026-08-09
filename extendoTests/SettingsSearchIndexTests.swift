@@ -29,8 +29,9 @@ final class SettingsSearchIndexTests: XCTestCase {
         // (Raised from the brief's 22 to 24: 23 table rows + sync.wipeHistory,
         // a user-visible row found in SettingsView.swift but missing from the
         // brief's table — see task-2-report.md. Raised 24->25 for
-        // general.launchAtLogin — see task-1-report.md.)
-        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 25)
+        // general.launchAtLogin — see task-1-report.md. Raised 25->28 for
+        // general.retention / clearOnQuit / clearHistory — see task-2-report.md.)
+        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 28)
     }
 }
 #endif // os(macOS)

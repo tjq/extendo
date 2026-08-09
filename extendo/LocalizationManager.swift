@@ -62,6 +62,14 @@ enum LocalizedString: String, CaseIterable {
     case historySettings
     case maxHistoryCount
     case maxHistoryCountHint
+    case retentionLabel
+    case retentionDay
+    case retentionWeek
+    case retentionMonth
+    case retentionForever
+    case clearOnQuitLabel
+    case clearHistoryNow
+    case clearHistoryConfirm
     case ignoredApps
     case ignoredAppsHint
     case addBundleID
@@ -230,6 +238,14 @@ class LocalizationManager {
                 .historySettings: "History",
                 .maxHistoryCount: "Maximum items",
                 .maxHistoryCountHint: "Pinned items are kept regardless of this limit.",
+                .retentionLabel: "Keep history",
+                .retentionDay: "For a day",
+                .retentionWeek: "For a week",
+                .retentionMonth: "For a month",
+                .retentionForever: "Forever",
+                .clearOnQuitLabel: "Clear history on quit",
+                .clearHistoryNow: "Clear History…",
+                .clearHistoryConfirm: "Delete all unpinned history? Pinned items are kept.",
                 .ignoredApps: "Ignored apps",
                 .ignoredAppsHint: "Clipboard activity from these apps will not be recorded. Password managers are excluded by default.",
                 .addBundleID: "Add",

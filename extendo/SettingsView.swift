@@ -137,6 +137,7 @@ private struct GeneralPane: View {
     @EnvironmentObject private var highlight: SettingsHighlightState
     @State private var isRecordingPopup: Bool = false
     @State private var localMonitor: Any? = nil
+    @State private var showingClearHistoryConfirm: Bool = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -263,6 +264,37 @@ private struct GeneralPane: View {
                             .foregroundColor(.secondary)
                     }
                     .settingsSearchAnchor("general.pageSize")
+
+                    Picker(L(.retentionLabel), selection: Binding(
+                        get: { settingsManager.historyRetentionPeriod },
+                        set: { settingsManager.historyRetentionPeriod = $0 }
+                    )) {
+                        ForEach(HistoryRetentionPeriod.allCases, id: \.self) { period in
+                            Text(period.localizedTitle).tag(period)
+                        }
+                    }
+                    .settingsSearchAnchor("general.retention")
+
+                    Toggle(L(.clearOnQuitLabel), isOn: Binding(
+                        get: { settingsManager.clearHistoryOnQuit },
+                        set: { settingsManager.clearHistoryOnQuit = $0 }
+                    ))
+                    .settingsSearchAnchor("general.clearOnQuit")
+
+                    Button(L(.clearHistoryNow), role: .destructive) {
+                        showingClearHistoryConfirm = true
+                    }
+                    .confirmationDialog(
+                        L(.clearHistoryConfirm),
+                        isPresented: $showingClearHistoryConfirm,
+                        titleVisibility: .visible
+                    ) {
+                        Button(L(.clearUnpinnedOnly), role: .destructive) {
+                            AppDelegate.shared?.exposedClipboardManager?.clearHistory()
+                        }
+                        Button(L(.cancel), role: .cancel) {}
+                    }
+                    .settingsSearchAnchor("general.clearHistory")
                 }
 
                 Section {

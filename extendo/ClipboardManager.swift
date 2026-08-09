@@ -79,18 +79,34 @@ class ClipboardManager {
             self?.handlePollIntervalChanged()
         }
 
+        retentionObserver = NotificationCenter.default.addObserver(
+            forName: .historyRetentionDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.handleRetentionChanged()
+        }
+
         startWatchingStorageDirectory()
+
+        // Items that expired while the app was closed. No tombstones are
+        // scheduled here — `syncEngine` is attached by AppDelegate after
+        // construction, and each device applies its own retention rule to its
+        // own copy anyway.
+        pruneExpired()
     }
 
     private var capChangeObserver: NSObjectProtocol?
     private var monitoringObserver: NSObjectProtocol?
     private var pollIntervalObserver: NSObjectProtocol?
+    private var retentionObserver: NSObjectProtocol?
 
     deinit {
         stopMonitoring()
         reloadWorkItem?.cancel()
         storageWatcher?.cancel()
-        for observer in [capChangeObserver, monitoringObserver, pollIntervalObserver].compactMap({ $0 }) {
+        let observers = [capChangeObserver, monitoringObserver, pollIntervalObserver, retentionObserver]
+        for observer in observers.compactMap({ $0 }) {
             NotificationCenter.default.removeObserver(observer)
         }
     }
@@ -100,6 +116,12 @@ class ClipboardManager {
         persistToDisk()
         NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
         for removedID in removedIDs {
+            syncEngine?.scheduleTombstone(removedID)
+        }
+    }
+
+    private func handleRetentionChanged() {
+        for removedID in pruneExpired() {
             syncEngine?.scheduleTombstone(removedID)
         }
     }
@@ -194,6 +216,14 @@ class ClipboardManager {
 
     /// Insert a captured item into history with dedup, pinning, and trim rules.
     private func ingest(_ item: ClipboardItem) {
+        // A new copy is the app's natural heartbeat — the moment to retire
+        // anything that has aged out since the last one. Tombstones go out
+        // here rather than at the end because the pinned-duplicate branch
+        // below returns early.
+        for expiredID in pruneExpired() {
+            syncEngine?.scheduleTombstone(expiredID)
+        }
+
         let signature = contentSignature(for: item)
 
         // Look for an existing non-pinned item with the same content; if found,
@@ -266,6 +296,40 @@ class ClipboardManager {
             }
             idx -= 1
         }
+        return removedIDs
+    }
+
+    /// Drop unpinned items older than the configured retention window,
+    /// deleting their blobs and persisting the result. Pinned items never
+    /// expire, and `.forever` prunes nothing.
+    ///
+    /// - Parameter now: The instant to measure ages against; injectable for
+    ///   tests.
+    /// - Returns: The IDs removed, so callers can schedule sync tombstones.
+    @discardableResult
+    func pruneExpired(now: Date = Date()) -> [UUID] {
+        guard let maxAge = settings.historyRetentionPeriod.maxAge else { return [] }
+        let cutoff = now.addingTimeInterval(-maxAge)
+
+        var removedIDs: [UUID] = []
+        // Walk backwards so removals don't shift the indices still to check.
+        var idx = items.count - 1
+        while idx >= 0 {
+            let item = items[idx]
+            if !item.isPinned && item.createdAt < cutoff {
+                items.remove(at: idx)
+                deleteBlobs(for: item)
+                removedIDs.append(item.id)
+            }
+            idx -= 1
+        }
+
+        // Nothing expired: skip the disk write and the UI refresh. This runs
+        // on every ingest, so the common case has to be free.
+        guard !removedIDs.isEmpty else { return [] }
+
+        persistToDisk()
+        NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
         return removedIDs
     }
 
@@ -523,6 +587,16 @@ class ClipboardManager {
             )
             return ClipboardItem(representations: [rep])
         }
+        NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
+    }
+
+    /// Seed history with fully-formed items, for tests that need fields
+    /// `setHistory(_:)` can't express — a backdated `createdAt`, say. Unlike
+    /// `setHistory(_:)` this persists, so a freshly built manager pointed at
+    /// the same directory sees the same history.
+    func setItems(_ items: [ClipboardItem]) {
+        self.items = items
+        persistToDisk()
         NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
     }
 

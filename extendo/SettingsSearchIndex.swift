@@ -75,6 +75,27 @@ enum SettingsSearchIndex {
             keywords: ["popup", "count", "page"]
         ),
         SettingsSearchEntry(
+            id: "general.retention",
+            pane: .general,
+            title: { L(.retentionLabel) },
+            englishTitle: "Keep history",
+            keywords: ["keep", "expire", "age", "auto delete", "days"]
+        ),
+        SettingsSearchEntry(
+            id: "general.clearOnQuit",
+            pane: .general,
+            title: { L(.clearOnQuitLabel) },
+            englishTitle: "Clear history on quit",
+            keywords: ["privacy", "quit", "erase"]
+        ),
+        SettingsSearchEntry(
+            id: "general.clearHistory",
+            pane: .general,
+            title: { L(.clearHistoryNow) },
+            englishTitle: "Clear history",
+            keywords: ["delete all", "wipe", "erase", "clear"]
+        ),
+        SettingsSearchEntry(
             id: "general.popupPosition",
             pane: .general,
             title: { L(.popupPositionLabel) },

@@ -192,6 +192,89 @@ final class ClipboardManagerTests: XCTestCase {
         XCTAssertEqual(NSPasteboard.general.string(forType: .string), "B")
     }
 
+    // MARK: - Retention pruning
+
+    /// Plain-text item backdated by `daysAgo` so retention windows can be
+    /// exercised without waiting for real time to pass.
+    private func agedItem(_ text: String, daysAgo: Double, pinned: Bool = false) -> ClipboardItem {
+        var item = ClipboardItem.previewText(text, pinned: pinned)
+        item.createdAt = Date(timeIntervalSinceNow: -daysAgo * 86_400)
+        return item
+    }
+
+    func testPruneExpiredRemovesOldUnpinnedOnly() {
+        SettingsManager.shared.historyRetentionPeriod = .day
+        let old = agedItem("old", daysAgo: 2)
+        let oldPinned = agedItem("old-pinned", daysAgo: 2, pinned: true)
+        let fresh = ClipboardItem.previewText("fresh")
+        sut.setItems([oldPinned, old, fresh])
+
+        let removed = sut.pruneExpired()
+
+        XCTAssertEqual(removed, [old.id])
+        XCTAssertEqual(sut.items.map { $0.displayText }.sorted(), ["fresh", "old-pinned"])
+    }
+
+    func testPruneExpiredKeepsItemsInsideTheWindow() {
+        SettingsManager.shared.historyRetentionPeriod = .week
+        sut.setItems([agedItem("three-days-old", daysAgo: 3)])
+
+        XCTAssertTrue(sut.pruneExpired().isEmpty)
+        XCTAssertEqual(sut.items.count, 1)
+    }
+
+    func testPruneExpiredWithForeverRetentionRemovesNothing() {
+        SettingsManager.shared.historyRetentionPeriod = .forever
+        sut.setItems([agedItem("ancient", daysAgo: 365, pinned: false)])
+
+        XCTAssertTrue(sut.pruneExpired().isEmpty)
+        XCTAssertEqual(sut.items.count, 1)
+    }
+
+    func testPruneExpiredMeasuresAgeAgainstTheSuppliedNow() {
+        SettingsManager.shared.historyRetentionPeriod = .month
+        // 20 days old today — inside the month window now, outside it if we
+        // ask the manager to evaluate the history 15 days from now.
+        sut.setItems([agedItem("twenty-days-old", daysAgo: 20)])
+
+        XCTAssertTrue(sut.pruneExpired().isEmpty)
+
+        let removed = sut.pruneExpired(now: Date(timeIntervalSinceNow: 15 * 86_400))
+
+        XCTAssertEqual(removed.count, 1)
+        XCTAssertTrue(sut.items.isEmpty)
+    }
+
+    func testExpiredItemsArePrunedOnLoadAndTheRemovalIsPersisted() {
+        SettingsManager.shared.historyRetentionPeriod = .day
+        sut.setItems([agedItem("old", daysAgo: 2), ClipboardItem.previewText("fresh")])
+
+        sut = nil
+        let reloaded = ClipboardManager(storageDirectory: tempDir)
+        reloaded.stopPolling()
+
+        XCTAssertEqual(reloaded.items.map { $0.displayText }, ["fresh"])
+
+        // And the prune was written back, so a second load agrees.
+        let reloadedAgain = ClipboardManager(storageDirectory: tempDir)
+        reloadedAgain.stopPolling()
+        XCTAssertEqual(reloadedAgain.items.map { $0.displayText }, ["fresh"])
+    }
+
+    func testTighteningRetentionPrunesExistingItems() {
+        sut.setItems([agedItem("old", daysAgo: 2), ClipboardItem.previewText("fresh")])
+        XCTAssertEqual(sut.items.count, 2)
+
+        SettingsManager.shared.historyRetentionPeriod = .day
+
+        // The observer runs on the main queue — let it drain.
+        let exp = expectation(description: "prune runs")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { exp.fulfill() }
+        wait(for: [exp], timeout: 1.0)
+
+        XCTAssertEqual(sut.items.map { $0.displayText }, ["fresh"])
+    }
+
     func testLoweringCapTrimsExistingItems() {
         // Seed with 8 unpinned items (bypassing cap via setHistory).
         SettingsManager.shared.maxHistoryCount = 50

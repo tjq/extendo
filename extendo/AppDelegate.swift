@@ -190,6 +190,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        // Opt-in privacy backstop: leave nothing on disk between sessions.
+        // Pinned items go too — "clear history on quit" that quietly kept some
+        // of it would be a lie.
+        if SettingsManager.shared.clearHistoryOnQuit {
+            clipboardManager?.clearAll()
+        }
+    }
+
     // MARK: - Remote notifications (CloudKit silent push)
 
     func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {

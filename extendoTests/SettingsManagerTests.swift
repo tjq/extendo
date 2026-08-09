@@ -283,6 +283,77 @@ final class SettingsManagerTests: XCTestCase {
         XCTAssertTrue(sut.popupShowsSourceIcons)
     }
 
+    // MARK: - History retention
+
+    func testDefaultHistoryRetentionIsForever() {
+        XCTAssertEqual(sut.historyRetentionPeriod, .forever)
+    }
+
+    func testForeverRetentionHasNoMaxAge() {
+        XCTAssertNil(HistoryRetentionPeriod.forever.maxAge)
+    }
+
+    func testRetentionMaxAgesAreDayWeekMonth() {
+        XCTAssertEqual(HistoryRetentionPeriod.day.maxAge, 86_400)
+        XCTAssertEqual(HistoryRetentionPeriod.week.maxAge, 604_800)
+        XCTAssertEqual(HistoryRetentionPeriod.month.maxAge, 2_592_000)
+    }
+
+    func testHistoryRetentionPersistsAndRoundTrips() {
+        sut.historyRetentionPeriod = .week
+
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "historyRetentionPeriod"), "week")
+        XCTAssertEqual(SettingsManager.loadHistoryRetentionPeriod(), .week)
+    }
+
+    func testHistoryRetentionCorruptRawValueFallsBackToForever() {
+        UserDefaults.standard.set("last-tuesday", forKey: "historyRetentionPeriod")
+
+        XCTAssertEqual(SettingsManager.loadHistoryRetentionPeriod(), .forever)
+    }
+
+    func testHistoryRetentionChangePostsNotification() {
+        let expectation = XCTestExpectation(description: "retention change posted")
+
+        let observer = NotificationCenter.default.addObserver(
+            forName: .historyRetentionDidChange,
+            object: nil,
+            queue: .main
+        ) { _ in
+            expectation.fulfill()
+        }
+
+        sut.historyRetentionPeriod = .month
+
+        wait(for: [expectation], timeout: 1.0)
+        NotificationCenter.default.removeObserver(observer)
+    }
+
+    func testResetRestoresForeverRetention() {
+        sut.historyRetentionPeriod = .day
+        sut.resetToDefaults()
+        XCTAssertEqual(sut.historyRetentionPeriod, .forever)
+    }
+
+    // MARK: - Clear history on quit
+
+    func testClearHistoryOnQuitDefaultsToFalse() {
+        XCTAssertFalse(sut.clearHistoryOnQuit)
+    }
+
+    func testClearHistoryOnQuitPersists() {
+        sut.clearHistoryOnQuit = true
+
+        XCTAssertTrue(sut.clearHistoryOnQuit)
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: "clearHistoryOnQuit"))
+    }
+
+    func testResetRestoresClearHistoryOnQuit() {
+        sut.clearHistoryOnQuit = true
+        sut.resetToDefaults()
+        XCTAssertFalse(sut.clearHistoryOnQuit)
+    }
+
     // MARK: - Auto-paste setting
     // The `autoPasteOnSelect` setting was removed from SettingsManager but
     // these tests were left behind. Disabled here to keep the test target
