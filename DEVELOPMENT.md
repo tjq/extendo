@@ -90,6 +90,14 @@ Sets up the menu bar interface and coordinates between managers.
 
 Persists user preferences (keyboard shortcut bindings) using UserDefaults.
 
+### Settings search
+
+Every user-visible row in `SettingsView` must be registered in
+`SettingsSearchIndex.entries` (id convention `pane.row`) and tagged with
+`.settingsSearchAnchor("<same id>")`, or it is invisible to settings search.
+`SettingsSearchIndexTests.testCoversKnownSettingsSurface` holds a count
+floor — raise it when adding settings.
+
 ## Building a Release
 
 This repository is source-only. It builds and tests the app; it does not carry

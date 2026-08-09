@@ -40,6 +40,9 @@ struct SettingsView: View {
                 } else {
                     List(search.results) { result in
                         Button {
+                            // Ordering is load-bearing: selectedPane must switch before flash()
+                            // fires, or the outgoing pane's onChange(of: highlight.scrollTarget)
+                            // can consume the scroll target before the destination pane mounts.
                             selectedPane = result.entry.pane
                             highlight.flash(result.entry.id)
                             search.query = ""
