@@ -202,4 +202,133 @@ final class ClipboardItemTests: XCTestCase {
         let item = ClipboardItem(representations: [rep])
         XCTAssertEqual(item.searchableText, "github.com")
     }
+
+    // MARK: - Capture options (content-type filters + size cap)
+
+    private func makeTestPasteboard(_ label: String) -> NSPasteboard {
+        return NSPasteboard(name: NSPasteboard.Name("extendo-test-\(label)-\(UUID().uuidString)"))
+    }
+
+    private func pngData() -> Data {
+        let image = NSImage(size: NSSize(width: 8, height: 8))
+        image.lockFocus()
+        NSColor.red.setFill()
+        NSRect(x: 0, y: 0, width: 8, height: 8).fill()
+        image.unlockFocus()
+        let tiff = image.tiffRepresentation!
+        return NSBitmapImageRep(data: tiff)!.representation(using: .png, properties: [:])!
+    }
+
+    private func rtfData(_ text: String) -> Data {
+        let attributed = NSAttributedString(string: text)
+        return try! attributed.data(
+            from: NSRange(location: 0, length: attributed.length),
+            documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]
+        )
+    }
+
+    func testDefaultCaptureOptionsCaptureEveryContentType() {
+        let pasteboard = makeTestPasteboard("opts-default")
+        pasteboard.declareTypes([.string, .rtf, .png], owner: nil)
+        pasteboard.setString("hello", forType: .string)
+        pasteboard.setData(rtfData("hello"), forType: .rtf)
+        pasteboard.setData(pngData(), forType: .png)
+
+        let item = ClipboardItem.snapshot(from: pasteboard, blobDirectory: nil)
+
+        let types = Set(item?.representations.map(\.type) ?? [])
+        XCTAssertTrue(types.contains(NSPasteboard.PasteboardType.string.rawValue))
+        XCTAssertTrue(types.contains(NSPasteboard.PasteboardType.rtf.rawValue))
+        XCTAssertTrue(types.contains(NSPasteboard.PasteboardType.png.rawValue))
+    }
+
+    func testExcludingImagesSkipsAnImageOnlyPasteboard() {
+        let pasteboard = makeTestPasteboard("opts-no-images")
+        pasteboard.declareTypes([.png], owner: nil)
+        pasteboard.setData(pngData(), forType: .png)
+
+        var options = ClipboardItem.CaptureOptions()
+        options.includeImages = false
+
+        XCTAssertNil(ClipboardItem.snapshot(from: pasteboard, blobDirectory: nil, options: options))
+    }
+
+    func testExcludingRichTextKeepsThePlainTextRepresentation() {
+        let pasteboard = makeTestPasteboard("opts-no-rtf")
+        pasteboard.declareTypes([.string, .rtf], owner: nil)
+        pasteboard.setString("formatted", forType: .string)
+        pasteboard.setData(rtfData("formatted"), forType: .rtf)
+
+        var options = ClipboardItem.CaptureOptions()
+        options.includeRichText = false
+
+        let item = ClipboardItem.snapshot(from: pasteboard, blobDirectory: nil, options: options)
+
+        XCTAssertNotNil(item)
+        XCTAssertEqual(item?.kind, .text)
+        XCTAssertEqual(item?.displayText, "formatted")
+        let types = Set(item?.representations.map(\.type) ?? [])
+        XCTAssertFalse(types.contains(NSPasteboard.PasteboardType.rtf.rawValue))
+    }
+
+    func testExcludingFilesSkipsAFileURLOnlyPasteboard() {
+        let pasteboard = makeTestPasteboard("opts-no-files")
+        // A path that doesn't exist, so the NSImage fallback can't resurrect it
+        // as an image representation.
+        let url = URL(fileURLWithPath: "/tmp/extendo-test-\(UUID().uuidString).txt")
+        pasteboard.declareTypes([.fileURL], owner: nil)
+        pasteboard.setString(url.absoluteString, forType: .fileURL)
+
+        var options = ClipboardItem.CaptureOptions()
+        options.includeFiles = false
+
+        XCTAssertNil(ClipboardItem.snapshot(from: pasteboard, blobDirectory: nil, options: options))
+    }
+
+    func testPayloadLargerThanMaxItemBytesIsRejected() {
+        let pasteboard = makeTestPasteboard("opts-too-big")
+        pasteboard.declareTypes([.string], owner: nil)
+        pasteboard.setString(String(repeating: "x", count: 4096), forType: .string)
+
+        var options = ClipboardItem.CaptureOptions()
+        options.maxItemBytes = 1024
+
+        XCTAssertNil(ClipboardItem.snapshot(from: pasteboard, blobDirectory: nil, options: options))
+    }
+
+    func testPayloadAtOrBelowMaxItemBytesIsCaptured() {
+        let pasteboard = makeTestPasteboard("opts-small-enough")
+        pasteboard.declareTypes([.string], owner: nil)
+        pasteboard.setString("tiny", forType: .string)
+
+        var options = ClipboardItem.CaptureOptions()
+        options.maxItemBytes = 1024
+
+        XCTAssertNotNil(ClipboardItem.snapshot(from: pasteboard, blobDirectory: nil, options: options))
+    }
+
+    func testOversizedPayloadLeavesNoBlobsOnDisk() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("extendo-blob-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let pasteboard = makeTestPasteboard("opts-too-big-blob")
+        pasteboard.declareTypes([.string], owner: nil)
+        pasteboard.setString(String(repeating: "x", count: 200 * 1024), forType: .string)
+
+        var options = ClipboardItem.CaptureOptions()
+        options.maxItemBytes = 1024
+
+        let item = ClipboardItem.snapshot(
+            from: pasteboard,
+            inlineThreshold: 1024,
+            blobDirectory: tempDir,
+            options: options
+        )
+
+        XCTAssertNil(item)
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: tempDir.path)
+        XCTAssertEqual(leftovers, [], "rejected item must not leave blobs behind")
+    }
 }

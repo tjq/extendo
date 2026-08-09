@@ -75,6 +75,34 @@ enum SettingsSearchIndex {
             keywords: ["popup", "count", "page"]
         ),
         SettingsSearchEntry(
+            id: "general.captureImages",
+            pane: .general,
+            title: { L(.captureImagesLabel) },
+            englishTitle: "Capture images",
+            keywords: ["pictures", "png", "screenshots", "ignore images"]
+        ),
+        SettingsSearchEntry(
+            id: "general.captureFiles",
+            pane: .general,
+            title: { L(.captureFilesLabel) },
+            englishTitle: "Capture files",
+            keywords: ["finder", "documents", "ignore files"]
+        ),
+        SettingsSearchEntry(
+            id: "general.captureRichText",
+            pane: .general,
+            title: { L(.captureRichTextLabel) },
+            englishTitle: "Capture rich text",
+            keywords: ["formatting", "rtf", "plain text only"]
+        ),
+        SettingsSearchEntry(
+            id: "general.maxItemSize",
+            pane: .general,
+            title: { L(.maxItemSizeLabel) },
+            englishTitle: "Skip items larger than",
+            keywords: ["size limit", "large", "megabytes", "skip big"]
+        ),
+        SettingsSearchEntry(
             id: "general.retention",
             pane: .general,
             title: { L(.retentionLabel) },

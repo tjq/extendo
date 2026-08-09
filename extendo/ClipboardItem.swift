@@ -61,6 +61,22 @@ public struct ClipboardItem: Identifiable, Codable, Equatable {
         self.representations = representations
     }
 
+    /// Which pasteboard contents a capture is allowed to record, and how big a
+    /// single copy may get. Pure Foundation so the iOS target compiles it too;
+    /// only the macOS `snapshot(from:)` path currently consults it.
+    ///
+    /// `includeRichText` is about *capture* — dropping it means the formatted
+    /// representations are never recorded. The separate `popupShowsRichText`
+    /// appearance flag only changes how already-captured items render.
+    struct CaptureOptions {
+        var includeImages = true
+        var includeFiles = true
+        var includeRichText = true
+        var maxItemBytes = Int.max
+
+        static let all = CaptureOptions()
+    }
+
     /// A single pasteboard type+payload pair.
     ///
     /// Small payloads are stored inline (base64-encoded in JSON); larger
@@ -314,21 +330,29 @@ extension ClipboardItem {
     /// payload will be stored externally (caller is responsible for writing it
     /// to disk under the blob directory). Returns nil if the pasteboard had
     /// no representable types.
+    ///
+    /// `options` narrows what counts as representable and caps the total size
+    /// of a single capture. Payloads are collected in memory and measured
+    /// *before* anything is written, so a rejected copy never touches disk.
     static func snapshot(
         from pasteboard: NSPasteboard,
         sourceBundleIdentifier: String? = nil,
         inlineThreshold: Int = 64 * 1024,
-        blobDirectory: URL? = nil
+        blobDirectory: URL? = nil,
+        options: CaptureOptions = .all
     ) -> ClipboardItem? {
         guard let types = pasteboard.types, !types.isEmpty else { return nil }
 
         let id = UUID()
         var representations: [Representation] = []
 
-        // We only capture types we know how to render or restore meaningfully.
-        let interestingTypes: Set<String> = Set(
-            plainTextTypesStatic + richTextTypesStatic + imageTypesStatic + fileTypesStatic
-        )
+        // We only capture types we know how to render or restore meaningfully,
+        // minus whatever the user has switched off in Settings → Capture.
+        var interesting = plainTextTypesStatic
+        if options.includeRichText { interesting += richTextTypesStatic }
+        if options.includeImages { interesting += imageTypesStatic }
+        if options.includeFiles { interesting += fileTypesStatic }
+        let interestingTypes = Set(interesting)
 
         func store(_ data: Data, as typeID: String) {
             let payload: Payload
@@ -351,10 +375,15 @@ extension ClipboardItem {
             representations.append(Representation(type: typeID, payload: payload))
         }
 
+        // Collect first, store second: the size cap has to be decided on the
+        // raw payloads so an oversized copy is rejected before `store` can
+        // externalize any of it to the blob directory.
+        var collected: [(type: String, data: Data)] = []
+
         for type in types {
             guard interestingTypes.contains(type.rawValue) else { continue }
             guard let data = pasteboard.data(forType: type), !data.isEmpty else { continue }
-            store(data, as: type.rawValue)
+            collected.append((type.rawValue, data))
         }
 
         // Image fallback: some apps put images on the pasteboard using legacy
@@ -363,18 +392,23 @@ extension ClipboardItem {
         // bypasses this — it returns whatever image is present regardless of
         // exact type. If we didn't capture any image-typed representation yet
         // but there is an image, grab a canonical PNG/TIFF copy.
-        let hasImageRep = representations.contains { rep in
-            imageTypesStatic.contains(rep.type)
-        }
-        if !hasImageRep, let image = NSImage(pasteboard: pasteboard) {
+        let hasImageRep = collected.contains { imageTypesStatic.contains($0.type) }
+        if options.includeImages, !hasImageRep, let image = NSImage(pasteboard: pasteboard) {
             // Prefer PNG (smaller, lossless) over TIFF when both are derivable.
             if let tiff = image.tiffRepresentation,
                let bitmap = NSBitmapImageRep(data: tiff),
                let png = bitmap.representation(using: .png, properties: [:]) {
-                store(png, as: NSPasteboard.PasteboardType.png.rawValue)
+                collected.append((NSPasteboard.PasteboardType.png.rawValue, png))
             } else if let tiff = image.tiffRepresentation {
-                store(tiff, as: NSPasteboard.PasteboardType.tiff.rawValue)
+                collected.append((NSPasteboard.PasteboardType.tiff.rawValue, tiff))
             }
+        }
+
+        let totalBytes = collected.reduce(0) { $0 + $1.data.count }
+        guard totalBytes <= options.maxItemBytes else { return nil }
+
+        for entry in collected {
+            store(entry.data, as: entry.type)
         }
 
         #if DEBUG

@@ -165,6 +165,33 @@ final class SettingsManagerTests: XCTestCase {
         NotificationCenter.default.removeObserver(observer)
     }
 
+    // MARK: - Capture Settings Tests
+
+    func testCaptureContentTypesDefaultToOn() {
+        XCTAssertTrue(sut.captureImages)
+        XCTAssertTrue(sut.captureFiles)
+        XCTAssertTrue(sut.captureRichText)
+    }
+
+    func testDefaultMaxItemBytes() {
+        XCTAssertEqual(sut.maxItemBytes, SettingsManager.defaultMaxItemBytes)
+    }
+
+    func testMaxItemBytesClampsBelowMinimum() {
+        sut.maxItemBytes = 1
+        XCTAssertEqual(sut.maxItemBytes, SettingsManager.minItemBytes)
+    }
+
+    func testMaxItemBytesClampsAboveMaximum() {
+        sut.maxItemBytes = 10_000_000_000
+        XCTAssertEqual(sut.maxItemBytes, SettingsManager.maxAllowedItemBytes)
+    }
+
+    func testMaxItemBytesAcceptsValidValue() {
+        sut.maxItemBytes = 20_000_000
+        XCTAssertEqual(sut.maxItemBytes, 20_000_000)
+    }
+
     // MARK: - Ignored Bundle Identifiers Tests
 
     func testDefaultIgnoredBundlesIncludeOnePassword() {

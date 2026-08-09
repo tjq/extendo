@@ -218,6 +218,44 @@ private struct GeneralPane: View {
                     .settingsSearchAnchor("general.popupPosition")
                 }
 
+                Section(L(.captureSection)) {
+                    Toggle(L(.captureImagesLabel), isOn: Binding(
+                        get: { settingsManager.captureImages },
+                        set: { settingsManager.captureImages = $0 }
+                    ))
+                    .settingsSearchAnchor("general.captureImages")
+
+                    Toggle(L(.captureFilesLabel), isOn: Binding(
+                        get: { settingsManager.captureFiles },
+                        set: { settingsManager.captureFiles = $0 }
+                    ))
+                    .settingsSearchAnchor("general.captureFiles")
+
+                    Toggle(L(.captureRichTextLabel), isOn: Binding(
+                        get: { settingsManager.captureRichText },
+                        set: { settingsManager.captureRichText = $0 }
+                    ))
+                    .settingsSearchAnchor("general.captureRichText")
+
+                    HStack {
+                        Text(L(.maxItemSizeLabel))
+                        Spacer()
+                        Stepper(
+                            value: Binding(
+                                get: { settingsManager.maxItemBytes / SettingsManager.bytesPerMegabyte },
+                                set: { settingsManager.maxItemBytes = $0 * SettingsManager.bytesPerMegabyte }
+                            ),
+                            in: SettingsManager.minItemMegabytes...SettingsManager.maxAllowedItemMegabytes,
+                            step: 5
+                        ) {
+                            Text("\(settingsManager.maxItemBytes / SettingsManager.bytesPerMegabyte) MB")
+                                .font(.system(.body, design: .monospaced))
+                                .frame(minWidth: 60, alignment: .trailing)
+                        }
+                    }
+                    .settingsSearchAnchor("general.maxItemSize")
+                }
+
                 Section(L(.historySettings)) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {

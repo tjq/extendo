@@ -204,10 +204,17 @@ class ClipboardManager {
             return
         }
 
+        var options = ClipboardItem.CaptureOptions()
+        options.includeImages = settings.captureImages
+        options.includeFiles = settings.captureFiles
+        options.includeRichText = settings.captureRichText
+        options.maxItemBytes = settings.maxItemBytes
+
         guard let item = ClipboardItem.snapshot(
             from: pasteboard,
             sourceBundleIdentifier: sourceBundle,
-            blobDirectory: blobDirectory
+            blobDirectory: blobDirectory,
+            options: options
         ) else { return }
 
         ingest(item)

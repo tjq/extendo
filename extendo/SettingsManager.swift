@@ -102,10 +102,25 @@ public class SettingsManager: ObservableObject {
     private let popupIconSizeKey = "popupIconSize"
     private let historyRetentionPeriodKey = "historyRetentionPeriod"
     private let clearHistoryOnQuitKey = "clearHistoryOnQuit"
+    private let captureImagesKey = "captureImages"
+    private let captureFilesKey = "captureFiles"
+    private let captureRichTextKey = "captureRichText"
+    private let maxItemBytesKey = "maxItemBytes"
 
     public static let defaultMaxHistoryCount = 200
     public static let minHistoryCount = 5
     public static let maxAllowedHistoryCount = 1000
+
+    /// Item-size cap, in bytes. Megabytes are decimal (1 MB = 1,000,000) so the
+    /// settings stepper's "50 MB" means exactly `defaultMaxItemBytes`.
+    public static let defaultMaxItemBytes = 50_000_000
+    public static let minItemBytes = 1_000_000
+    public static let maxAllowedItemBytes = 500_000_000
+    public static let bytesPerMegabyte = 1_000_000
+
+    /// The same bounds in MB, for the settings stepper.
+    public static let minItemMegabytes = minItemBytes / bytesPerMegabyte
+    public static let maxAllowedItemMegabytes = maxAllowedItemBytes / bytesPerMegabyte
 
     public static let defaultPopupPageSize = 10
     public static let minPopupPageSize = 5
@@ -168,6 +183,43 @@ public class SettingsManager: ObservableObject {
     @Published public var clearHistoryOnQuit: Bool {
         didSet {
             UserDefaults.standard.set(clearHistoryOnQuit, forKey: clearHistoryOnQuitKey)
+        }
+    }
+
+    /// When false, images are dropped as a pasteboard copy is captured — an
+    /// image-only copy is not recorded at all. Only affects new captures.
+    @Published public var captureImages: Bool {
+        didSet {
+            UserDefaults.standard.set(captureImages, forKey: captureImagesKey)
+        }
+    }
+
+    /// When false, copied Finder files (file URLs) are not recorded.
+    @Published public var captureFiles: Bool {
+        didSet {
+            UserDefaults.standard.set(captureFiles, forKey: captureFilesKey)
+        }
+    }
+
+    /// When false, only the plain-text representation of a formatted copy is
+    /// recorded. Distinct from `popupShowsRichText`, which is a rendering
+    /// choice applied to items that were already captured.
+    @Published public var captureRichText: Bool {
+        didSet {
+            UserDefaults.standard.set(captureRichText, forKey: captureRichTextKey)
+        }
+    }
+
+    /// Copies whose total payload exceeds this many bytes are skipped outright,
+    /// so a giant screenshot or file never reaches the history or disk.
+    @Published public var maxItemBytes: Int {
+        didSet {
+            let clamped = max(Self.minItemBytes, min(Self.maxAllowedItemBytes, maxItemBytes))
+            if clamped != maxItemBytes {
+                maxItemBytes = clamped
+                return
+            }
+            UserDefaults.standard.set(maxItemBytes, forKey: maxItemBytesKey)
         }
     }
 
@@ -365,6 +417,10 @@ public class SettingsManager: ObservableObject {
         popupPageSize = SettingsManager.loadPopupPageSize()
         historyRetentionPeriod = SettingsManager.loadHistoryRetentionPeriod()
         clearHistoryOnQuit = SettingsManager.loadClearHistoryOnQuit()
+        captureImages = SettingsManager.loadCaptureFlag(forKey: "captureImages")
+        captureFiles = SettingsManager.loadCaptureFlag(forKey: "captureFiles")
+        captureRichText = SettingsManager.loadCaptureFlag(forKey: "captureRichText")
+        maxItemBytes = SettingsManager.loadMaxItemBytes()
         popupScreenPosition = SettingsManager.loadPopupScreenPosition()
         popupFontSize = SettingsManager.loadPopupFontSize()
         popupIconSize = SettingsManager.loadPopupIconSize()
@@ -426,6 +482,20 @@ public class SettingsManager: ObservableObject {
             return .forever
         }
         return period
+    }
+
+    /// Capture flags default to *on*: `UserDefaults.bool(forKey:)` would report
+    /// false for a key that was never written, which would silently stop
+    /// capturing on first launch.
+    private static func loadCaptureFlag(forKey key: String) -> Bool {
+        guard let raw = UserDefaults.standard.object(forKey: key) as? Bool else { return true }
+        return raw
+    }
+
+    private static func loadMaxItemBytes() -> Int {
+        let raw = UserDefaults.standard.object(forKey: "maxItemBytes") as? Int
+        let value = raw ?? defaultMaxItemBytes
+        return max(minItemBytes, min(maxAllowedItemBytes, value))
     }
 
     private static func loadClearHistoryOnQuit() -> Bool {
@@ -567,6 +637,10 @@ public class SettingsManager: ObservableObject {
         popupPageSize = Self.defaultPopupPageSize
         historyRetentionPeriod = .forever
         clearHistoryOnQuit = false
+        captureImages = true
+        captureFiles = true
+        captureRichText = true
+        maxItemBytes = Self.defaultMaxItemBytes
         popupScreenPosition = .mouse
         popupFontSize = Self.defaultPopupFontSize
         popupIconSize = Self.defaultPopupIconSize

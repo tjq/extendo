@@ -71,6 +71,13 @@ enum LocalizedString: String, CaseIterable {
     case clearOnQuitCaption
     case clearHistoryNow
     case clearHistoryConfirm
+    // Capture filters (what gets recorded, unlike the appearance flags which
+    // only change how already-captured items render)
+    case captureSection
+    case captureImagesLabel
+    case captureFilesLabel
+    case captureRichTextLabel
+    case maxItemSizeLabel
     case ignoredApps
     case ignoredAppsHint
     case addBundleID
@@ -248,6 +255,11 @@ class LocalizationManager {
                 .clearOnQuitCaption: "Clears unpinned items on this Mac only.",
                 .clearHistoryNow: "Clear History…",
                 .clearHistoryConfirm: "Delete all unpinned history? Pinned items are kept.",
+                .captureSection: "Capture",
+                .captureImagesLabel: "Capture images",
+                .captureFilesLabel: "Capture files",
+                .captureRichTextLabel: "Capture rich text",
+                .maxItemSizeLabel: "Skip items larger than",
                 .ignoredApps: "Ignored apps",
                 .ignoredAppsHint: "Clipboard activity from these apps will not be recorded. Password managers are excluded by default.",
                 .addBundleID: "Add",
