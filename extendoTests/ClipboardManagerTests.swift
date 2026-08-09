@@ -205,6 +205,69 @@ final class ClipboardManagerTests: XCTestCase {
         XCTAssertEqual(NSPasteboard.general.string(forType: .string), "B")
     }
 
+    // MARK: - Paste transformations
+
+    func testPasteAsPlainTextWithTrimOnStripsSurroundingWhitespace() {
+        SettingsManager.shared.trimWhitespaceOnPaste = true
+        sut.setHistory(["  padded text  \n"])
+
+        sut.pasteItem(at: 0, asPlainText: true)
+
+        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "padded text")
+    }
+
+    func testPasteFullRepresentationOfTextItemWithTrimOnStripsSurroundingWhitespace() {
+        SettingsManager.shared.trimWhitespaceOnPaste = true
+        sut.setHistory(["  padded text  \n"])
+
+        sut.pasteItem(at: 0) // asPlainText defaults false — full-representation path
+
+        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "padded text")
+    }
+
+    func testPasteWithBothTransformationsOffIsByteIdenticalPassthrough() {
+        SettingsManager.shared.trimWhitespaceOnPaste = false
+        SettingsManager.shared.stripTrackingParamsOnPaste = false
+        let raw = "  https://example.com/page?utm_source=x  \n"
+        sut.setHistory([raw])
+
+        sut.pasteItem(at: 0)
+
+        XCTAssertEqual(NSPasteboard.general.string(forType: .string), raw)
+    }
+
+    func testPasteWithStripTrackingOnCleansALinkThatIsTheWholeItem() {
+        SettingsManager.shared.stripTrackingParamsOnPaste = true
+        sut.setHistory(["https://example.com/page?utm_source=newsletter&id=42"])
+
+        sut.pasteItem(at: 0, asPlainText: true)
+
+        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "https://example.com/page?id=42")
+    }
+
+    /// A rich-text item's RTF representation must pass through untouched even
+    /// with trim on — the transformation is gated to `.text`-kind items only.
+    func testPasteRichTextItemLeavesRTFRepresentationUntouchedWithTrimOn() throws {
+        SettingsManager.shared.trimWhitespaceOnPaste = true
+
+        let sourcePasteboard = NSPasteboard(name: NSPasteboard.Name("extendo-test-\(UUID().uuidString)"))
+        sourcePasteboard.declareTypes([.string, .rtf], owner: nil)
+        sourcePasteboard.setString("  padded plain text  ", forType: .string)
+        let rtfData = Data(repeating: 0x41, count: 64)
+        sourcePasteboard.setData(rtfData, forType: .rtf)
+
+        let item = try XCTUnwrap(ClipboardItem.snapshot(from: sourcePasteboard, blobDirectory: sut.blobDirectory))
+        XCTAssertEqual(item.kind, .richText, "must exercise the rich-text (non-.text) branch")
+        sut.setItems([item])
+
+        sut.pasteItem(at: 0)
+
+        XCTAssertEqual(NSPasteboard.general.data(forType: .rtf), rtfData)
+        // The plain-text companion representation is untouched too — only
+        // full-representation pastes of `.text`-kind items transform.
+        XCTAssertEqual(NSPasteboard.general.string(forType: .string), "  padded plain text  ")
+    }
+
     // MARK: - Retention pruning
 
     /// Plain-text item backdated by `daysAgo` so retention windows can be

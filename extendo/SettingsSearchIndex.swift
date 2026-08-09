@@ -152,6 +152,20 @@ enum SettingsSearchIndex {
             keywords: ["formatting", "strip", "plain", "option key"]
         ),
         SettingsSearchEntry(
+            id: "general.trimWhitespace",
+            pane: .general,
+            title: { L(.trimWhitespaceLabel) },
+            englishTitle: "Trim surrounding whitespace on paste",
+            keywords: ["whitespace", "trim", "spaces", "newline", "clean"]
+        ),
+        SettingsSearchEntry(
+            id: "general.stripTracking",
+            pane: .general,
+            title: { L(.stripTrackingLabel) },
+            englishTitle: "Remove tracking parameters from links",
+            keywords: ["utm", "tracking", "url", "link", "clean", "privacy"]
+        ),
+        SettingsSearchEntry(
             id: "general.popupPosition",
             pane: .general,
             title: { L(.popupPositionLabel) },

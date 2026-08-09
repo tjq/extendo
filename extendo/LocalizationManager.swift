@@ -201,6 +201,8 @@ enum LocalizedString: String, CaseIterable {
     case grantAccessibility
     case plainTextDefaultLabel
     case plainTextInvertHint
+    case trimWhitespaceLabel
+    case stripTrackingLabel
 }
 
 struct LocaleInfo: Hashable {
@@ -384,7 +386,9 @@ class LocalizationManager {
                 .autoPasteNeedsPermission: "Requires Accessibility access.",
                 .grantAccessibility: "Grant Access…",
                 .plainTextDefaultLabel: "Always paste as plain text",
-                .plainTextInvertHint: "Hold ⌥ while selecting to invert."
+                .plainTextInvertHint: "Hold ⌥ while selecting to invert.",
+                .trimWhitespaceLabel: "Trim surrounding whitespace on paste",
+                .stripTrackingLabel: "Remove tracking parameters from links"
             ],
 
             // Spanish

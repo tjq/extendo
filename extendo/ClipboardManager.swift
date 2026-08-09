@@ -596,10 +596,37 @@ class ClipboardManager {
         let item = items[index]
         let pasteboard = NSPasteboard.general
 
+        // Read both settings here (rather than at call sites) so every
+        // caller — popup, ⌘⌥-digit shortcuts — gets them for free.
+        let trim = settings.trimWhitespaceOnPaste
+        let stripTracking = settings.stripTrackingParamsOnPaste
+
+        let transformationsActive = trim || stripTracking
+
         if asPlainText {
+            let text = transformationsActive
+                ? PasteTransformations.apply(item.displayText, trim: trim, stripTracking: stripTracking)
+                : item.displayText
             pasteboard.clearContents()
             pasteboard.declareTypes([.string], owner: nil)
-            pasteboard.setString(item.displayText, forType: .string)
+            pasteboard.setString(text, forType: .string)
+        } else if item.kind == .text && transformationsActive {
+            // A `.text`-kind item is nothing but plain-string content — every
+            // representation on it is a different UTI encoding of the same
+            // string — so the full-representation path can transform each of
+            // them in place. Rich text, images, and files always fall through
+            // to the untouched `item.write` below; so does a `.text` item
+            // when both settings are off, for a true byte-identical
+            // passthrough rather than a decode/re-encode round trip that
+            // merely happens to be lossless.
+            let transformed = ClipboardItem(
+                id: item.id,
+                createdAt: item.createdAt,
+                isPinned: item.isPinned,
+                sourceBundleIdentifier: item.sourceBundleIdentifier,
+                representations: transformedTextRepresentations(for: item, trim: trim, stripTracking: stripTracking)
+            )
+            transformed.write(to: pasteboard, blobDirectory: nil)
         } else {
             item.write(to: pasteboard, blobDirectory: blobDirectory)
         }
@@ -609,6 +636,32 @@ class ClipboardManager {
         // labels are index-based, so reordering here would remap every number
         // the moment one is used.
         NotificationCenter.default.post(name: .clipboardItemSet, object: item.displayText)
+    }
+
+    /// Resolves, transforms, and re-inlines every representation of a
+    /// `.text`-kind item's payload. Called only from the `pasteItem` branch
+    /// that already checked `item.kind == .text`; any representation whose
+    /// data can't be resolved or decoded as UTF-8 is passed through
+    /// unmodified rather than dropped, so a decode failure degrades to "paste
+    /// untransformed" instead of "paste nothing".
+    private func transformedTextRepresentations(
+        for item: ClipboardItem,
+        trim: Bool,
+        stripTracking: Bool
+    ) -> [ClipboardItem.Representation] {
+        item.representations.map { rep in
+            let data: Data?
+            switch rep.payload {
+            case .inline(let inlineData):
+                data = inlineData
+            case .external(let relativePath):
+                guard let blobDirectory = blobDirectory else { return rep }
+                data = try? Data(contentsOf: blobDirectory.appendingPathComponent(relativePath))
+            }
+            guard let data = data, let string = String(data: data, encoding: .utf8) else { return rep }
+            let transformed = PasteTransformations.apply(string, trim: trim, stripTracking: stripTracking)
+            return ClipboardItem.Representation(type: rep.type, payload: .inline(Data(transformed.utf8)))
+        }
     }
 
     // MARK: - Mutations

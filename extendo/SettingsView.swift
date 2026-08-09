@@ -258,6 +258,18 @@ private struct GeneralPane: View {
                             .foregroundColor(.secondary)
                     }
                     .settingsSearchAnchor("general.plainTextDefault")
+
+                    Toggle(L(.trimWhitespaceLabel), isOn: Binding(
+                        get: { settingsManager.trimWhitespaceOnPaste },
+                        set: { settingsManager.trimWhitespaceOnPaste = $0 }
+                    ))
+                    .settingsSearchAnchor("general.trimWhitespace")
+
+                    Toggle(L(.stripTrackingLabel), isOn: Binding(
+                        get: { settingsManager.stripTrackingParamsOnPaste },
+                        set: { settingsManager.stripTrackingParamsOnPaste = $0 }
+                    ))
+                    .settingsSearchAnchor("general.stripTracking")
                 }
 
                 Section(L(.captureSection)) {

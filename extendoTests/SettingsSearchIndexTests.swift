@@ -37,8 +37,10 @@ final class SettingsSearchIndexTests: XCTestCase {
         // general.plainTextDefault — see task-5-report.md. Raised 36->38 for
         // general.sensitiveLifetime / general.neverCaptureSensitive — see
         // Tier 2 task-1-report.md. Raised 38->39 for blocklist.contentPatterns
-        // — see Tier 2 task-2-report.md.)
-        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 39)
+        // — see Tier 2 task-2-report.md. Raised 39->41 for
+        // general.trimWhitespace / general.stripTracking — see Tier 2
+        // task-3-report.md.)
+        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 41)
     }
 }
 #endif // os(macOS)

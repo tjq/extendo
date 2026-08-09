@@ -187,6 +187,8 @@ public class SettingsManager: ObservableObject {
     private let hideMenuBarIconKey = "hideMenuBarIcon"
     private let autoPasteEnabledKey = "autoPasteEnabled"
     private let pasteAsPlainTextByDefaultKey = "pasteAsPlainTextByDefault"
+    private let trimWhitespaceOnPasteKey = "trimWhitespaceOnPaste"
+    private let stripTrackingParamsOnPasteKey = "stripTrackingParamsOnPaste"
 
     public static let defaultMaxHistoryCount = 200
     public static let minHistoryCount = 5
@@ -556,6 +558,23 @@ public class SettingsManager: ObservableObject {
         }
     }
 
+    /// When true, pasted text has leading/trailing whitespace and newlines
+    /// trimmed. See `PasteTransformations.apply`.
+    @Published public var trimWhitespaceOnPaste: Bool {
+        didSet {
+            UserDefaults.standard.set(trimWhitespaceOnPaste, forKey: trimWhitespaceOnPasteKey)
+        }
+    }
+
+    /// When true, pasted text that is *entirely* a URL has known tracking
+    /// query parameters (utm_*, fbclid, etc.) stripped. See
+    /// `PasteTransformations.strippingTrackingParams`.
+    @Published public var stripTrackingParamsOnPaste: Bool {
+        didSet {
+            UserDefaults.standard.set(stripTrackingParamsOnPaste, forKey: stripTrackingParamsOnPasteKey)
+        }
+    }
+
     /// Stable identifier for this Mac, persisted across launches. Used so a
     /// receiving iOS device can label items "from your MacBook" without
     /// CloudKit telling it which device pushed.
@@ -595,6 +614,8 @@ public class SettingsManager: ObservableObject {
         hideMenuBarIcon = SettingsManager.loadHideMenuBarIcon()
         autoPasteEnabled = SettingsManager.loadAutoPasteEnabled()
         pasteAsPlainTextByDefault = SettingsManager.loadPasteAsPlainTextByDefault()
+        trimWhitespaceOnPaste = SettingsManager.loadTrimWhitespaceOnPaste()
+        stripTrackingParamsOnPaste = SettingsManager.loadStripTrackingParamsOnPaste()
         deviceID = SettingsManager.loadOrSeedDeviceID()
     }
 
@@ -812,6 +833,16 @@ public class SettingsManager: ObservableObject {
         return UserDefaults.standard.bool(forKey: "pasteAsPlainTextByDefault")
     }
 
+    private static func loadTrimWhitespaceOnPaste() -> Bool {
+        // Default: off (paste leaves the copied text exactly as captured).
+        return UserDefaults.standard.bool(forKey: "trimWhitespaceOnPaste")
+    }
+
+    private static func loadStripTrackingParamsOnPaste() -> Bool {
+        // Default: off (paste leaves link query strings exactly as captured).
+        return UserDefaults.standard.bool(forKey: "stripTrackingParamsOnPaste")
+    }
+
     private static func loadOrSeedDeviceID() -> String {
         if let existing = UserDefaults.standard.string(forKey: "deviceID") {
             return existing
@@ -869,6 +900,8 @@ public class SettingsManager: ObservableObject {
         hideMenuBarIcon = false
         autoPasteEnabled = false
         pasteAsPlainTextByDefault = false
+        trimWhitespaceOnPaste = false
+        stripTrackingParamsOnPaste = false
         // E2EE state is not reset here: the actual key material lives in
         // CryptoVault (Keychain) and needs an explicit user-confirmed unpair
         // before deletion. Callers that want a hard reset should call
