@@ -96,6 +96,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Self.shared = self
 
+        LoginItemManager.shared.refreshFromSystem()
+
         #if DEBUG
         // Check for screenshot mode
         if CommandLine.arguments.contains("--screenshot-mode") {

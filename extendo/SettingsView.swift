@@ -133,6 +133,7 @@ private struct SidebarRow: View {
 
 private struct GeneralPane: View {
     @ObservedObject private var settingsManager = SettingsManager.shared
+    @ObservedObject private var loginItems = LoginItemManager.shared
     @EnvironmentObject private var highlight: SettingsHighlightState
     @State private var isRecordingPopup: Bool = false
     @State private var localMonitor: Any? = nil
@@ -153,6 +154,9 @@ private struct GeneralPane: View {
                             .foregroundColor(.secondary)
                     }
                     .settingsSearchAnchor("general.monitoring")
+
+                    Toggle(L(.launchAtLogin), isOn: $loginItems.launchAtLogin)
+                        .settingsSearchAnchor("general.launchAtLogin")
                 }
 
                 Section(L(.keyboardShortcuts)) {

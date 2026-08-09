@@ -47,6 +47,13 @@ enum SettingsSearchIndex {
             keywords: ["pause", "capture", "enable", "watch"]
         ),
         SettingsSearchEntry(
+            id: "general.launchAtLogin",
+            pane: .general,
+            title: { L(.launchAtLogin) },
+            englishTitle: "Launch at login",
+            keywords: ["startup", "login item", "start automatically", "boot"]
+        ),
+        SettingsSearchEntry(
             id: "general.checkInterval",
             pane: .general,
             title: { L(.pollIntervalLabel) },

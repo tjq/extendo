@@ -123,6 +123,7 @@ enum LocalizedString: String, CaseIterable {
     case pollIntervalHint
     case monitoringLabel
     case monitoringHint
+    case launchAtLogin
 
     // Appearance pane
     case paneAppearance
@@ -272,6 +273,7 @@ class LocalizationManager {
                 .pollIntervalHint: "How often extendo polls the system pasteboard for changes. Lower is more responsive but uses slightly more CPU.",
                 .monitoringLabel: "Capture clipboard changes",
                 .monitoringHint: "Turn off to temporarily stop recording new copies. Existing history stays intact.",
+                .launchAtLogin: "Launch at login",
                 .paneAppearance: "Appearance",
                 .appearancePopupStyle: "Popup style",
                 .appearancePopupStyleHint: "How the quick-access popup looks. High contrast styles use solid backgrounds and strong borders, similar to VS Code's high contrast themes.",
