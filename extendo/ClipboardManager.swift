@@ -272,20 +272,53 @@ class ClipboardManager {
             options: options
         ) else { return }
 
-        guard shouldCaptureItem(item) else { return }
+        captureOrDiscard(item)
+    }
 
+    /// Record a freshly snapshotted copy, or throw it away if a capture rule
+    /// rejects it. Split out of `checkForChanges` so the never-capture path can
+    /// be exercised without driving the real pasteboard.
+    ///
+    /// Discarding has to delete blobs: `ClipboardItem.snapshot` externalizes
+    /// large representations to `blobDirectory` *before* any capture rule gets
+    /// a say, and a rejected item never enters `items`, so nothing downstream
+    /// would ever clean them up. Skipping this would leave the very content the
+    /// user asked us not to keep sitting on disk, unreachable, forever.
+    func captureOrDiscard(_ item: ClipboardItem) {
+        guard shouldCaptureItem(item) else {
+            deleteBlobs(for: item)
+            return
+        }
         ingest(item)
     }
 
-    /// Whether a freshly snapshotted copy should be recorded at all. Split out
-    /// of `checkForChanges` so the never-capture rule can be exercised without
-    /// driving the real pasteboard.
+    /// Whether a freshly snapshotted copy should be recorded at all.
     ///
     /// Note this drops the item entirely rather than expiring it later — it's
     /// the stricter sibling of `sensitiveItemLifetime`, which records first.
     func shouldCaptureItem(_ item: ClipboardItem) -> Bool {
         guard settings.neverCaptureSensitive else { return true }
-        return !ContentSensitivity.isSensitive(item.searchableText)
+        return !looksSensitive(item)
+    }
+
+    /// Whether the content-sensitivity classifier considers this item a secret.
+    ///
+    /// Gated to text kinds, matching `CloudSyncEngine.shouldSync` — the only
+    /// other caller of the classifier, which returns early for
+    /// `.image`/`.file`/`.other` before classifying. The gate isn't just
+    /// consistency: `searchableText` for a `.file` item is its *filenames*, and
+    /// a scanner's default `20240115123456789.pdf` matches the credit-card
+    /// pattern, so classifying file items would silently expire — or refuse to
+    /// capture — ordinary scanned documents. For `.image`/`.other` it's a
+    /// constant that carries no user content at all.
+    private func looksSensitive(_ item: ClipboardItem) -> Bool {
+        switch item.kind {
+        case .text, .richText:
+            break
+        case .image, .file, .other:
+            return false
+        }
+        return ContentSensitivity.isSensitive(item.searchableText)
     }
 
     /// Tell the manager to drop the very next pasteboard change instead of
@@ -425,7 +458,9 @@ class ClipboardManager {
     /// Drop unpinned items whose *contents* look sensitive — see
     /// `ContentSensitivity` — once they're older than
     /// `settings.sensitiveItemLifetime`. Pinned items never expire, and `.off`
-    /// prunes nothing.
+    /// prunes nothing. Only text kinds are ever classified; see
+    /// `looksSensitive(_:)` for why a `.file` item is never treated as a
+    /// secret.
     ///
     /// **Local-only**, for the same reason as `pruneExpired`: this is a
     /// per-device policy, so no call site schedules sync tombstones for what
@@ -448,7 +483,7 @@ class ClipboardManager {
             // this sweep fires every 60 seconds.
             if !item.isPinned,
                item.createdAt < cutoff,
-               ContentSensitivity.isSensitive(item.searchableText) {
+               looksSensitive(item) {
                 items.remove(at: idx)
                 deleteBlobs(for: item)
                 removedIDs.append(item.id)

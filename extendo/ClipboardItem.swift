@@ -607,5 +607,18 @@ extension ClipboardItem {
         )
         return ClipboardItem(isPinned: pinned, representations: [rep])
     }
+
+    /// Build a file-URL item from one or more paths — the `.file`-kind
+    /// counterpart to `previewText(_:)`, for previews and for tests that need
+    /// an item whose `searchableText` is filenames rather than content.
+    public static func previewFile(_ paths: [String], pinned: Bool = false) -> ClipboardItem {
+        let reps = paths.map { path in
+            Representation(
+                type: "public.file-url",
+                payload: .inline(Data(URL(fileURLWithPath: path).absoluteString.utf8))
+            )
+        }
+        return ClipboardItem(isPinned: pinned, representations: reps)
+    }
 }
 #endif

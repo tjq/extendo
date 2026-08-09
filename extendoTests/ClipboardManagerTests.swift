@@ -534,6 +534,89 @@ final class ClipboardManagerTests: XCTestCase {
         XCTAssertTrue(sut.shouldCaptureItem(ClipboardItem.previewText(Self.sensitiveSample)))
     }
 
+    /// A rejected copy must leave nothing on disk. `snapshot` externalizes
+    /// large representations *before* any capture rule gets a say, and a
+    /// rejected item never enters `items`, so nothing else would ever clean
+    /// them up.
+    func testNeverCaptureDeletesBlobsSnapshotAlreadyWrote() throws {
+        SettingsManager.shared.neverCaptureSensitive = true
+        XCTAssertTrue(ContentSensitivity.isSensitive(Self.sensitiveSample))
+
+        // A formatted copy: a small plain-text rep (the secret, inline and so
+        // still readable by the classifier) plus an oversized RTF rep that
+        // lands in the blob directory.
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("extendo-test-\(UUID().uuidString)"))
+        pasteboard.declareTypes([.string, .rtf], owner: nil)
+        pasteboard.setString(Self.sensitiveSample, forType: .string)
+        pasteboard.setData(Data(repeating: 0x41, count: 200 * 1024), forType: .rtf)
+
+        let item = try XCTUnwrap(ClipboardItem.snapshot(
+            from: pasteboard,
+            blobDirectory: sut.blobDirectory
+        ))
+        let blobDirectory = try XCTUnwrap(sut.blobDirectory)
+        let itemBlobs = blobDirectory.appendingPathComponent(item.id.uuidString, isDirectory: true)
+        // Anti-vacuous guards: the payload really did go to disk, and the
+        // classifier really does see the secret through the inline rep.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: itemBlobs.path),
+                      "snapshot didn't externalize anything, so this test proves nothing")
+        XCTAssertFalse(sut.shouldCaptureItem(item), "item must be one never-capture rejects")
+
+        sut.captureOrDiscard(item)
+
+        XCTAssertTrue(sut.items.isEmpty, "sensitive copy must not be recorded")
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: itemBlobs.path),
+            "rejected capture left the secret on disk as an orphaned blob"
+        )
+    }
+
+    func testAcceptedCaptureStillReachesHistory() throws {
+        // The other half of `captureOrDiscard`: it must not be a blanket drop.
+        SettingsManager.shared.neverCaptureSensitive = true
+
+        sut.captureOrDiscard(ClipboardItem.previewText(Self.plainSample))
+
+        XCTAssertEqual(sut.items.map { $0.displayText }, [Self.plainSample])
+    }
+
+    // MARK: - Only text is classified
+
+    /// A scanner's default filename is a long digit run, which matches the
+    /// credit-card pattern. `searchableText` for a `.file` item is just its
+    /// filenames, so classifying non-text kinds would silently expire — or
+    /// refuse to capture — ordinary scanned documents.
+    private static let digitRunFilename = "20240115123456789.pdf"
+
+    private func scannedFileItem() -> ClipboardItem {
+        ClipboardItem.previewFile(["/Users/someone/Scans/\(Self.digitRunFilename)"])
+    }
+
+    func testFileItemsWithDigitRunFilenamesDoNotExpire() {
+        // The classifier itself *does* match this string — that's the trap.
+        // If it ever stopped matching, these two tests would pass for the
+        // wrong reason, so assert the trap is still armed.
+        XCTAssertTrue(ContentSensitivity.isSensitive(Self.digitRunFilename))
+
+        SettingsManager.shared.sensitiveItemLifetime = .oneMinute
+        var scan = scannedFileItem()
+        scan.createdAt = Date(timeIntervalSinceNow: -600)
+        XCTAssertEqual(scan.kind, .file)
+        sut.setItems([scan])
+
+        XCTAssertTrue(sut.pruneExpiredSensitive().isEmpty)
+        XCTAssertEqual(sut.items.count, 1)
+    }
+
+    func testNeverCaptureDoesNotSkipFileItems() {
+        XCTAssertTrue(ContentSensitivity.isSensitive(Self.digitRunFilename))
+        SettingsManager.shared.neverCaptureSensitive = true
+        let scan = scannedFileItem()
+        XCTAssertEqual(scan.kind, .file)
+
+        XCTAssertTrue(sut.shouldCaptureItem(scan))
+    }
+
     func testLoweringCapTrimsExistingItems() {
         // Seed with 8 unpinned items (bypassing cap via setHistory).
         SettingsManager.shared.maxHistoryCount = 50
