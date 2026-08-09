@@ -34,8 +34,10 @@ final class SettingsSearchIndexTests: XCTestCase {
         // Raised 28->32 for the four Capture rows — see task-3-report.md.
         // Raised 32->34 for appearance.menuBarIcon / appearance.hideMenuBarIcon
         // — see task-4-report.md. Raised 34->36 for general.autoPaste /
-        // general.plainTextDefault — see task-5-report.md.)
-        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 36)
+        // general.plainTextDefault — see task-5-report.md. Raised 36->38 for
+        // general.sensitiveLifetime / general.neverCaptureSensitive — see
+        // Tier 2 task-1-report.md.)
+        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 38)
     }
 }
 #endif // os(macOS)

@@ -71,6 +71,16 @@ enum LocalizedString: String, CaseIterable {
     case clearOnQuitCaption
     case clearHistoryNow
     case clearHistoryConfirm
+    // Privacy: what happens to copies whose *contents* look sensitive
+    case privacySection
+    case sensitiveLifetimeLabel
+    case sensitiveLifetimeCaption
+    case sensitiveOff
+    case sensitiveOneMinute
+    case sensitiveFiveMinutes
+    case sensitiveFifteenMinutes
+    case sensitiveOneHour
+    case neverCaptureSensitiveLabel
     // Capture filters (what gets recorded, unlike the appearance flags which
     // only change how already-captured items render)
     case captureSection
@@ -269,6 +279,15 @@ class LocalizationManager {
                 .clearOnQuitCaption: "Clears unpinned items on this Mac only.",
                 .clearHistoryNow: "Clear History…",
                 .clearHistoryConfirm: "Delete all unpinned history? Pinned items are kept.",
+                .privacySection: "Privacy",
+                .sensitiveLifetimeLabel: "Remove sensitive items",
+                .sensitiveLifetimeCaption: "Passwords, API keys and card numbers detected in history are removed after this long.",
+                .sensitiveOff: "Never",
+                .sensitiveOneMinute: "After 1 minute",
+                .sensitiveFiveMinutes: "After 5 minutes",
+                .sensitiveFifteenMinutes: "After 15 minutes",
+                .sensitiveOneHour: "After 1 hour",
+                .neverCaptureSensitiveLabel: "Don't capture sensitive content",
                 .captureSection: "Capture",
                 .captureImagesLabel: "Capture images",
                 .captureFilesLabel: "Capture files",

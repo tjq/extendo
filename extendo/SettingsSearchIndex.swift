@@ -124,6 +124,20 @@ enum SettingsSearchIndex {
             keywords: ["delete all", "wipe", "erase", "clear"]
         ),
         SettingsSearchEntry(
+            id: "general.sensitiveLifetime",
+            pane: .general,
+            title: { L(.sensitiveLifetimeLabel) },
+            englishTitle: "Remove sensitive items",
+            keywords: ["password", "secret", "api key", "credit card", "expire", "auto delete", "security"]
+        ),
+        SettingsSearchEntry(
+            id: "general.neverCaptureSensitive",
+            pane: .general,
+            title: { L(.neverCaptureSensitiveLabel) },
+            englishTitle: "Don't capture sensitive content",
+            keywords: ["password", "secret", "skip", "ignore", "private"]
+        ),
+        SettingsSearchEntry(
             id: "general.autoPaste",
             pane: .general,
             title: { L(.autoPasteLabel) },

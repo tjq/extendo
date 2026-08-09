@@ -382,6 +382,29 @@ private struct GeneralPane: View {
                     .settingsSearchAnchor("general.clearHistory")
                 }
 
+                Section(L(.privacySection)) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Picker(L(.sensitiveLifetimeLabel), selection: Binding(
+                            get: { settingsManager.sensitiveItemLifetime },
+                            set: { settingsManager.sensitiveItemLifetime = $0 }
+                        )) {
+                            ForEach(SensitiveItemLifetime.allCases, id: \.self) { lifetime in
+                                Text(lifetime.localizedTitle).tag(lifetime)
+                            }
+                        }
+                        Text(L(.sensitiveLifetimeCaption))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .settingsSearchAnchor("general.sensitiveLifetime")
+
+                    Toggle(L(.neverCaptureSensitiveLabel), isOn: Binding(
+                        get: { settingsManager.neverCaptureSensitive },
+                        set: { settingsManager.neverCaptureSensitive = $0 }
+                    ))
+                    .settingsSearchAnchor("general.neverCaptureSensitive")
+                }
+
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {

@@ -362,6 +362,78 @@ final class SettingsManagerTests: XCTestCase {
         XCTAssertEqual(sut.historyRetentionPeriod, .forever)
     }
 
+    // MARK: - Sensitive-item lifetime
+
+    func testDefaultSensitiveItemLifetimeIsOff() {
+        XCTAssertEqual(sut.sensitiveItemLifetime, .off)
+    }
+
+    func testOffSensitiveLifetimeHasNoMaxAge() {
+        XCTAssertNil(SensitiveItemLifetime.off.maxAge)
+    }
+
+    func testSensitiveLifetimeMaxAgesAreMinutesScale() {
+        XCTAssertEqual(SensitiveItemLifetime.oneMinute.maxAge, 60)
+        XCTAssertEqual(SensitiveItemLifetime.fiveMinutes.maxAge, 300)
+        XCTAssertEqual(SensitiveItemLifetime.fifteenMinutes.maxAge, 900)
+        XCTAssertEqual(SensitiveItemLifetime.oneHour.maxAge, 3_600)
+    }
+
+    func testSensitiveItemLifetimePersistsAndRoundTrips() {
+        sut.sensitiveItemLifetime = .fifteenMinutes
+
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "sensitiveItemLifetime"), "fifteenMinutes")
+        XCTAssertEqual(SettingsManager.loadSensitiveItemLifetime(), .fifteenMinutes)
+    }
+
+    func testSensitiveItemLifetimeCorruptRawValueFallsBackToOff() {
+        UserDefaults.standard.set("until-i-say-so", forKey: "sensitiveItemLifetime")
+
+        XCTAssertEqual(SettingsManager.loadSensitiveItemLifetime(), .off)
+    }
+
+    func testSensitiveItemLifetimeChangePostsNotification() {
+        let expectation = XCTestExpectation(description: "sensitive lifetime change posted")
+
+        let observer = NotificationCenter.default.addObserver(
+            forName: .sensitiveLifetimeDidChange,
+            object: nil,
+            queue: .main
+        ) { _ in
+            expectation.fulfill()
+        }
+
+        sut.sensitiveItemLifetime = .oneHour
+
+        wait(for: [expectation], timeout: 1.0)
+        NotificationCenter.default.removeObserver(observer)
+    }
+
+    func testResetRestoresOffSensitiveItemLifetime() {
+        sut.sensitiveItemLifetime = .oneMinute
+        sut.resetToDefaults()
+        XCTAssertEqual(sut.sensitiveItemLifetime, .off)
+    }
+
+    // MARK: - Never capture sensitive content
+
+    func testNeverCaptureSensitiveDefaultsToFalse() {
+        XCTAssertFalse(sut.neverCaptureSensitive)
+    }
+
+    func testNeverCaptureSensitivePersists() {
+        sut.neverCaptureSensitive = true
+
+        XCTAssertTrue(sut.neverCaptureSensitive)
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: "neverCaptureSensitive"))
+    }
+
+    func testResetRestoresNeverCaptureSensitive() {
+        sut.neverCaptureSensitive = true
+        sut.resetToDefaults()
+        XCTAssertFalse(sut.neverCaptureSensitive)
+    }
+
     // MARK: - Clear history on quit
 
     func testClearHistoryOnQuitDefaultsToFalse() {

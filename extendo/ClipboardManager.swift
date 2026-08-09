@@ -26,6 +26,10 @@ class ClipboardManager {
     private var lastChangeCount: Int
     private var pollTimer: Timer?
 
+    /// Repeating sweep for `sensitiveItemLifetime`. Runs only while a lifetime
+    /// is configured; invalidated in `deinit`.
+    private var sensitivePruneTimer: Timer?
+
     /// Set to true to skip ingesting the *next* pasteboard change. Used by the
     /// "Skip next copy" status-bar shortcut so users can copy a one-off
     /// password or token without it being recorded.
@@ -100,22 +104,40 @@ class ClipboardManager {
             self?.handleRetentionChanged()
         }
 
+        sensitiveLifetimeObserver = NotificationCenter.default.addObserver(
+            forName: .sensitiveLifetimeDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.handleSensitiveLifetimeChanged()
+        }
+
         startWatchingStorageDirectory()
 
         // Retire anything that expired while the app was closed.
         pruneExpired()
+        pruneExpiredSensitive()
+        startSensitivePruneTimer()
     }
 
     private var capChangeObserver: NSObjectProtocol?
     private var monitoringObserver: NSObjectProtocol?
     private var pollIntervalObserver: NSObjectProtocol?
     private var retentionObserver: NSObjectProtocol?
+    private var sensitiveLifetimeObserver: NSObjectProtocol?
 
     deinit {
         stopMonitoring()
+        stopSensitivePruneTimer()
         reloadWorkItem?.cancel()
         storageWatcher?.cancel()
-        let observers = [capChangeObserver, monitoringObserver, pollIntervalObserver, retentionObserver]
+        let observers = [
+            capChangeObserver,
+            monitoringObserver,
+            pollIntervalObserver,
+            retentionObserver,
+            sensitiveLifetimeObserver,
+        ]
         for observer in observers.compactMap({ $0 }) {
             NotificationCenter.default.removeObserver(observer)
         }
@@ -133,6 +155,13 @@ class ClipboardManager {
     private func handleRetentionChanged() {
         // Local-only, like every other prune path — see `pruneExpired`.
         pruneExpired()
+    }
+
+    private func handleSensitiveLifetimeChanged() {
+        // Local-only, like every other prune path — see `pruneExpiredSensitive`.
+        pruneExpiredSensitive()
+        // The timer only runs while there's a window to enforce.
+        startSensitivePruneTimer()
     }
 
     private func handleMonitoringStateChanged() {
@@ -180,6 +209,32 @@ class ClipboardManager {
         pollTimer = nil
     }
 
+    // MARK: - Sensitive-item expiry timer
+
+    /// How often the sensitive-item sweep runs. A minutes-scale promise can't
+    /// be event-driven the way day-scale retention can: "gone after a minute"
+    /// has to hold even if the user never copies anything else, so this is the
+    /// one prune path that ticks on its own.
+    private static let sensitivePruneInterval: TimeInterval = 60
+
+    /// Start (or restart) the sweep. No-op while the feature is off, so the
+    /// common case costs nothing.
+    private func startSensitivePruneTimer() {
+        stopSensitivePruneTimer()
+        guard settings.sensitiveItemLifetime.maxAge != nil else { return }
+        sensitivePruneTimer = Timer.scheduledTimer(
+            withTimeInterval: Self.sensitivePruneInterval,
+            repeats: true
+        ) { [weak self] _ in
+            self?.pruneExpiredSensitive()
+        }
+    }
+
+    private func stopSensitivePruneTimer() {
+        sensitivePruneTimer?.invalidate()
+        sensitivePruneTimer = nil
+    }
+
     private func checkForChanges() {
         let pasteboard = NSPasteboard.general
         let currentChangeCount = pasteboard.changeCount
@@ -217,7 +272,20 @@ class ClipboardManager {
             options: options
         ) else { return }
 
+        guard shouldCaptureItem(item) else { return }
+
         ingest(item)
+    }
+
+    /// Whether a freshly snapshotted copy should be recorded at all. Split out
+    /// of `checkForChanges` so the never-capture rule can be exercised without
+    /// driving the real pasteboard.
+    ///
+    /// Note this drops the item entirely rather than expiring it later — it's
+    /// the stricter sibling of `sensitiveItemLifetime`, which records first.
+    func shouldCaptureItem(_ item: ClipboardItem) -> Bool {
+        guard settings.neverCaptureSensitive else { return true }
+        return !ContentSensitivity.isSensitive(item.searchableText)
     }
 
     /// Tell the manager to drop the very next pasteboard change instead of
@@ -235,6 +303,7 @@ class ClipboardManager {
         // A new copy is the app's natural heartbeat — the moment to retire
         // anything that has aged out since the last one.
         pruneExpired()
+        pruneExpiredSensitive()
 
         let signature = contentSignature(for: item)
 
@@ -346,6 +415,47 @@ class ClipboardManager {
 
         // Nothing expired: skip the disk write and the UI refresh. This runs
         // on every ingest, so the common case has to be free.
+        guard !removedIDs.isEmpty else { return [] }
+
+        persistToDisk()
+        NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
+        return removedIDs
+    }
+
+    /// Drop unpinned items whose *contents* look sensitive — see
+    /// `ContentSensitivity` — once they're older than
+    /// `settings.sensitiveItemLifetime`. Pinned items never expire, and `.off`
+    /// prunes nothing.
+    ///
+    /// **Local-only**, for the same reason as `pruneExpired`: this is a
+    /// per-device policy, so no call site schedules sync tombstones for what
+    /// it removes.
+    ///
+    /// - Parameter now: The instant to measure ages against; injectable for
+    ///   tests.
+    /// - Returns: The IDs removed, for callers that want to report on them.
+    @discardableResult
+    func pruneExpiredSensitive(now: Date = Date()) -> [UUID] {
+        guard let maxAge = settings.sensitiveItemLifetime.maxAge else { return [] }
+        let cutoff = now.addingTimeInterval(-maxAge)
+
+        var removedIDs: [UUID] = []
+        // Walk backwards so removals don't shift the indices still to check.
+        var idx = items.count - 1
+        while idx >= 0 {
+            let item = items[idx]
+            // Cheap checks first — the classifier runs a dozen regexes, and
+            // this sweep fires every 60 seconds.
+            if !item.isPinned,
+               item.createdAt < cutoff,
+               ContentSensitivity.isSensitive(item.searchableText) {
+                items.remove(at: idx)
+                deleteBlobs(for: item)
+                removedIDs.append(item.id)
+            }
+            idx -= 1
+        }
+
         guard !removedIDs.isEmpty else { return [] }
 
         persistToDisk()
@@ -632,6 +742,12 @@ class ClipboardManager {
 
     func stopPolling() {
         stopMonitoring()
+    }
+
+    /// Whether the 60-second sensitive-item sweep is currently scheduled, so
+    /// tests can assert it starts and stops with the setting.
+    var sensitivePruneTimerIsActive: Bool {
+        sensitivePruneTimer?.isValid == true
     }
     #endif
 }

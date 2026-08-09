@@ -367,6 +367,173 @@ final class ClipboardManagerTests: XCTestCase {
         XCTAssertEqual(sut.items.map { $0.displayText }, ["fresh"])
     }
 
+    // MARK: - Sensitive-item expiry
+
+    /// A string the real classifier flags. Every test that uses it asserts
+    /// `ContentSensitivity.isSensitive` on it first, so a classifier change
+    /// that stopped matching would fail loudly instead of quietly turning
+    /// these tests into no-ops.
+    private static let sensitiveSample = "4111 1111 1111 1111"
+    private static let plainSample = "just some meeting notes"
+
+    private func item(_ text: String, createdAt: Date, pinned: Bool = false) -> ClipboardItem {
+        var item = ClipboardItem.previewText(text, pinned: pinned)
+        item.createdAt = createdAt
+        return item
+    }
+
+    func testPruneExpiredSensitiveRemovesOnlyOldUnpinnedSensitiveItems() {
+        XCTAssertTrue(ContentSensitivity.isSensitive(Self.sensitiveSample),
+                      "sample must actually be classified sensitive or this test proves nothing")
+        XCTAssertFalse(ContentSensitivity.isSensitive(Self.plainSample),
+                       "control sample must not be classified sensitive")
+
+        SettingsManager.shared.sensitiveItemLifetime = .fiveMinutes
+
+        // Seed at t0, evaluate ten minutes later: everything created at t0 is
+        // then 10 minutes old (outside the 5-minute window), and the item
+        // created at the evaluation instant is brand new.
+        let t0 = Date()
+        let evaluatedAt = t0.addingTimeInterval(10 * 60)
+
+        let oldSensitive = item(Self.sensitiveSample, createdAt: t0)
+        let oldPlain = item(Self.plainSample, createdAt: t0)
+        let oldPinnedSensitive = item(Self.sensitiveSample, createdAt: t0, pinned: true)
+        let freshSensitive = item(Self.sensitiveSample, createdAt: evaluatedAt)
+        sut.setItems([oldPinnedSensitive, oldSensitive, oldPlain, freshSensitive])
+
+        let removed = sut.pruneExpiredSensitive(now: evaluatedAt)
+
+        XCTAssertEqual(removed, [oldSensitive.id])
+        XCTAssertEqual(
+            Set(sut.items.map(\.id)),
+            Set([oldPinnedSensitive.id, oldPlain.id, freshSensitive.id])
+        )
+    }
+
+    func testPruneExpiredSensitiveWithOffLifetimeRemovesNothing() {
+        XCTAssertTrue(ContentSensitivity.isSensitive(Self.sensitiveSample))
+        SettingsManager.shared.sensitiveItemLifetime = .off
+        sut.setItems([item(Self.sensitiveSample, createdAt: Date(timeIntervalSinceNow: -86_400))])
+
+        XCTAssertTrue(sut.pruneExpiredSensitive().isEmpty)
+        XCTAssertEqual(sut.items.count, 1)
+    }
+
+    func testPruneExpiredSensitiveSchedulesNoTombstones() {
+        // The other half of this rule — that the double isn't vacuously empty
+        // — is guarded by `testLoweringCapStillSchedulesTombstones`.
+        XCTAssertTrue(ContentSensitivity.isSensitive(Self.sensitiveSample))
+        let engine = RecordingSyncEngine()
+        sut.syncEngine = engine
+        SettingsManager.shared.sensitiveItemLifetime = .oneMinute
+        let stale = item(Self.sensitiveSample, createdAt: Date(timeIntervalSinceNow: -600))
+        sut.setItems([stale, ClipboardItem.previewText(Self.plainSample)])
+
+        let removed = sut.pruneExpiredSensitive()
+
+        // The prune really happened...
+        XCTAssertEqual(removed, [stale.id])
+        XCTAssertEqual(sut.items.map { $0.displayText }, [Self.plainSample])
+        // ...and stayed on this device: sensitive expiry is a per-device
+        // policy, exactly like retention.
+        XCTAssertTrue(engine.tombstonedIDs.isEmpty)
+    }
+
+    func testSettingASensitiveLifetimePrunesExistingItems() {
+        XCTAssertTrue(ContentSensitivity.isSensitive(Self.sensitiveSample))
+        sut.setItems([
+            item(Self.sensitiveSample, createdAt: Date(timeIntervalSinceNow: -600)),
+            ClipboardItem.previewText(Self.plainSample)
+        ])
+
+        SettingsManager.shared.sensitiveItemLifetime = .fiveMinutes
+
+        // The observer runs on the main queue — let it drain.
+        let exp = expectation(description: "prune runs")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { exp.fulfill() }
+        wait(for: [exp], timeout: 1.0)
+
+        XCTAssertEqual(sut.items.map { $0.displayText }, [Self.plainSample])
+    }
+
+    func testExpiredSensitiveItemsArePrunedOnLoadAndTheRemovalIsPersisted() {
+        XCTAssertTrue(ContentSensitivity.isSensitive(Self.sensitiveSample))
+        SettingsManager.shared.sensitiveItemLifetime = .fiveMinutes
+        sut.setItems([
+            item(Self.sensitiveSample, createdAt: Date(timeIntervalSinceNow: -600)),
+            ClipboardItem.previewText(Self.plainSample)
+        ])
+
+        sut = nil
+        let reloaded = ClipboardManager(storageDirectory: tempDir)
+        reloaded.stopPolling()
+
+        XCTAssertEqual(reloaded.items.map { $0.displayText }, [Self.plainSample])
+
+        let reloadedAgain = ClipboardManager(storageDirectory: tempDir)
+        reloadedAgain.stopPolling()
+        XCTAssertEqual(reloadedAgain.items.map { $0.displayText }, [Self.plainSample])
+    }
+
+    // MARK: - Sensitive prune timer
+
+    func testSensitivePruneTimerRunsOnlyWhileALifetimeIsSet() {
+        XCTAssertFalse(sut.sensitivePruneTimerIsActive, "no timer should run while lifetime is .off")
+
+        SettingsManager.shared.sensitiveItemLifetime = .oneMinute
+        let started = expectation(description: "timer starts")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { started.fulfill() }
+        wait(for: [started], timeout: 1.0)
+        XCTAssertTrue(sut.sensitivePruneTimerIsActive)
+
+        SettingsManager.shared.sensitiveItemLifetime = .off
+        let stopped = expectation(description: "timer stops")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { stopped.fulfill() }
+        wait(for: [stopped], timeout: 1.0)
+        XCTAssertFalse(sut.sensitivePruneTimerIsActive)
+    }
+
+    func testManagerBuiltWithALifetimeAlreadySetStartsItsTimer() {
+        SettingsManager.shared.sensitiveItemLifetime = .oneHour
+        let manager = ClipboardManager(storageDirectory: tempDir)
+        manager.stopPolling()
+
+        XCTAssertTrue(manager.sensitivePruneTimerIsActive)
+    }
+
+    func testSensitivePruneTimerDoesNotOutliveTheManager() {
+        SettingsManager.shared.sensitiveItemLifetime = .oneMinute
+        weak var weakManager: ClipboardManager?
+
+        autoreleasepool {
+            let manager = ClipboardManager(storageDirectory: tempDir)
+            manager.stopPolling()
+            XCTAssertTrue(manager.sensitivePruneTimerIsActive)
+            weakManager = manager
+        }
+
+        XCTAssertNil(weakManager, "the 60s prune timer must not keep the manager alive")
+    }
+
+    // MARK: - Never capture sensitive content
+
+    func testNeverCaptureSkipsSensitiveItemsOnly() {
+        XCTAssertTrue(ContentSensitivity.isSensitive(Self.sensitiveSample))
+        XCTAssertFalse(ContentSensitivity.isSensitive(Self.plainSample))
+        SettingsManager.shared.neverCaptureSensitive = true
+
+        XCTAssertFalse(sut.shouldCaptureItem(ClipboardItem.previewText(Self.sensitiveSample)))
+        XCTAssertTrue(sut.shouldCaptureItem(ClipboardItem.previewText(Self.plainSample)))
+    }
+
+    func testSensitiveItemsAreCapturedWhenNeverCaptureIsOff() {
+        XCTAssertTrue(ContentSensitivity.isSensitive(Self.sensitiveSample))
+        SettingsManager.shared.neverCaptureSensitive = false
+
+        XCTAssertTrue(sut.shouldCaptureItem(ClipboardItem.previewText(Self.sensitiveSample)))
+    }
+
     func testLoweringCapTrimsExistingItems() {
         // Seed with 8 unpinned items (bypassing cap via setHistory).
         SettingsManager.shared.maxHistoryCount = 50

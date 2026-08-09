@@ -76,6 +76,43 @@ public enum HistoryRetentionPeriod: String, Codable, CaseIterable {
     }
 }
 
+/// How long an item whose *contents* look sensitive — a password, API key or
+/// card number, per `ContentSensitivity` — survives in history before being
+/// pruned automatically. Raw values are persisted in UserDefaults — don't
+/// rename cases without a migration. Pinned items are never pruned.
+///
+/// Deliberately minutes-scale, unlike `HistoryRetentionPeriod`: the point is
+/// that a secret you pasted a moment ago doesn't linger.
+public enum SensitiveItemLifetime: String, Codable, CaseIterable {
+    case off
+    case oneMinute
+    case fiveMinutes
+    case fifteenMinutes
+    case oneHour
+
+    /// How old a sensitive item may get before it expires; `nil` means
+    /// "never expires", i.e. the feature is off.
+    public var maxAge: TimeInterval? {
+        switch self {
+        case .off: return nil
+        case .oneMinute: return 60
+        case .fiveMinutes: return 300
+        case .fifteenMinutes: return 900
+        case .oneHour: return 3_600
+        }
+    }
+
+    public var localizedTitle: String {
+        switch self {
+        case .off: return L(.sensitiveOff)
+        case .oneMinute: return L(.sensitiveOneMinute)
+        case .fiveMinutes: return L(.sensitiveFiveMinutes)
+        case .fifteenMinutes: return L(.sensitiveFifteenMinutes)
+        case .oneHour: return L(.sensitiveOneHour)
+        }
+    }
+}
+
 /// Status item icon in the menu bar. Raw values are persisted in
 /// UserDefaults — don't rename cases without a migration.
 public enum MenuBarIconStyle: String, Codable, CaseIterable {
@@ -126,6 +163,8 @@ public class SettingsManager: ObservableObject {
     private let popupFontSizeKey = "popupFontSize"
     private let popupIconSizeKey = "popupIconSize"
     private let historyRetentionPeriodKey = "historyRetentionPeriod"
+    private let sensitiveItemLifetimeKey = "sensitiveItemLifetime"
+    private let neverCaptureSensitiveKey = "neverCaptureSensitive"
     private let clearHistoryOnQuitKey = "clearHistoryOnQuit"
     private let captureImagesKey = "captureImages"
     private let captureFilesKey = "captureFiles"
@@ -204,6 +243,25 @@ public class SettingsManager: ObservableObject {
         didSet {
             UserDefaults.standard.set(historyRetentionPeriod.rawValue, forKey: historyRetentionPeriodKey)
             NotificationCenter.default.post(name: .historyRetentionDidChange, object: nil)
+        }
+    }
+
+    /// How long unpinned items that *look* sensitive survive. Layered on top
+    /// of `historyRetentionPeriod`, never instead of it: whichever window is
+    /// shorter retires the item first.
+    @Published public var sensitiveItemLifetime: SensitiveItemLifetime {
+        didSet {
+            UserDefaults.standard.set(sensitiveItemLifetime.rawValue, forKey: sensitiveItemLifetimeKey)
+            NotificationCenter.default.post(name: .sensitiveLifetimeDidChange, object: nil)
+        }
+    }
+
+    /// When true, a copy whose contents look sensitive is never recorded at
+    /// all — stricter than `sensitiveItemLifetime`, which records it and then
+    /// expires it. Only affects new captures; existing history is untouched.
+    @Published public var neverCaptureSensitive: Bool {
+        didSet {
+            UserDefaults.standard.set(neverCaptureSensitive, forKey: neverCaptureSensitiveKey)
         }
     }
 
@@ -484,6 +542,8 @@ public class SettingsManager: ObservableObject {
         maxHistoryCount = SettingsManager.loadMaxHistoryCount()
         popupPageSize = SettingsManager.loadPopupPageSize()
         historyRetentionPeriod = SettingsManager.loadHistoryRetentionPeriod()
+        sensitiveItemLifetime = SettingsManager.loadSensitiveItemLifetime()
+        neverCaptureSensitive = SettingsManager.loadNeverCaptureSensitive()
         clearHistoryOnQuit = SettingsManager.loadClearHistoryOnQuit()
         captureImages = SettingsManager.loadCaptureFlag(forKey: "captureImages")
         captureFiles = SettingsManager.loadCaptureFlag(forKey: "captureFiles")
@@ -554,6 +614,24 @@ public class SettingsManager: ObservableObject {
             return .forever
         }
         return period
+    }
+
+    /// Non-private (unlike its siblings) so tests can exercise the
+    /// unrecognized-raw-value fallback without rebuilding the singleton.
+    static func loadSensitiveItemLifetime() -> SensitiveItemLifetime {
+        guard let raw = UserDefaults.standard.string(forKey: "sensitiveItemLifetime"),
+              let lifetime = SensitiveItemLifetime(rawValue: raw) else {
+            // Default: off. Deleting history behind the user's back has to be
+            // opted into, same reasoning as `historyRetentionPeriod`.
+            return .off
+        }
+        return lifetime
+    }
+
+    private static func loadNeverCaptureSensitive() -> Bool {
+        // Default: off — capturing your own card number to paste it into a
+        // checkout flow is normal, so this is opt-in.
+        return UserDefaults.standard.bool(forKey: "neverCaptureSensitive")
     }
 
     /// Capture flags default to *on*: `UserDefaults.bool(forKey:)` would report
@@ -734,6 +812,8 @@ public class SettingsManager: ObservableObject {
         maxHistoryCount = Self.defaultMaxHistoryCount
         popupPageSize = Self.defaultPopupPageSize
         historyRetentionPeriod = .forever
+        sensitiveItemLifetime = .off
+        neverCaptureSensitive = false
         clearHistoryOnQuit = false
         captureImages = true
         captureFiles = true
@@ -806,6 +886,7 @@ extension Notification.Name {
     public static let shortcutsDidChange = Notification.Name("shortcutsDidChange")
     public static let historyCapDidChange = Notification.Name("historyCapDidChange")
     public static let historyRetentionDidChange = Notification.Name("historyRetentionDidChange")
+    public static let sensitiveLifetimeDidChange = Notification.Name("sensitiveLifetimeDidChange")
     public static let monitoringStateDidChange = Notification.Name("monitoringStateDidChange")
     public static let pollIntervalDidChange = Notification.Name("pollIntervalDidChange")
     public static let cloudSyncStateDidChange = Notification.Name("cloudSyncStateDidChange")
