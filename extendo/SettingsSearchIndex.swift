@@ -173,6 +173,13 @@ enum SettingsSearchIndex {
             keywords: ["corner", "mouse", "screen", "location"]
         ),
         SettingsSearchEntry(
+            id: "general.fuzzySearch",
+            pane: .general,
+            title: { L(.fuzzySearchLabel) },
+            englishTitle: "Fuzzy search in popup",
+            keywords: ["fuzzy", "search", "filter", "matching", "find"]
+        ),
+        SettingsSearchEntry(
             id: "general.resetDefaults",
             pane: .general,
             title: { L(.resetToDefaults) },

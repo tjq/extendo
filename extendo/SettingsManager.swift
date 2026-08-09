@@ -189,6 +189,7 @@ public class SettingsManager: ObservableObject {
     private let pasteAsPlainTextByDefaultKey = "pasteAsPlainTextByDefault"
     private let trimWhitespaceOnPasteKey = "trimWhitespaceOnPaste"
     private let stripTrackingParamsOnPasteKey = "stripTrackingParamsOnPaste"
+    private let popupFuzzySearchKey = "popupFuzzySearch"
 
     public static let defaultMaxHistoryCount = 200
     public static let minHistoryCount = 5
@@ -575,6 +576,15 @@ public class SettingsManager: ObservableObject {
         }
     }
 
+    /// When true, the popup's search box also matches scattered-letter
+    /// subsequences (via `FuzzyMatch`), not just exact substrings. See
+    /// `PopupSearchFilter`.
+    @Published public var popupFuzzySearch: Bool {
+        didSet {
+            UserDefaults.standard.set(popupFuzzySearch, forKey: popupFuzzySearchKey)
+        }
+    }
+
     /// Stable identifier for this Mac, persisted across launches. Used so a
     /// receiving iOS device can label items "from your MacBook" without
     /// CloudKit telling it which device pushed.
@@ -616,6 +626,7 @@ public class SettingsManager: ObservableObject {
         pasteAsPlainTextByDefault = SettingsManager.loadPasteAsPlainTextByDefault()
         trimWhitespaceOnPaste = SettingsManager.loadTrimWhitespaceOnPaste()
         stripTrackingParamsOnPaste = SettingsManager.loadStripTrackingParamsOnPaste()
+        popupFuzzySearch = SettingsManager.loadPopupFuzzySearch()
         deviceID = SettingsManager.loadOrSeedDeviceID()
     }
 
@@ -843,6 +854,11 @@ public class SettingsManager: ObservableObject {
         return UserDefaults.standard.bool(forKey: "stripTrackingParamsOnPaste")
     }
 
+    private static func loadPopupFuzzySearch() -> Bool {
+        // Default: off (popup search matches exact substrings only).
+        return UserDefaults.standard.bool(forKey: "popupFuzzySearch")
+    }
+
     private static func loadOrSeedDeviceID() -> String {
         if let existing = UserDefaults.standard.string(forKey: "deviceID") {
             return existing
@@ -902,6 +918,7 @@ public class SettingsManager: ObservableObject {
         pasteAsPlainTextByDefault = false
         trimWhitespaceOnPaste = false
         stripTrackingParamsOnPaste = false
+        popupFuzzySearch = false
         // E2EE state is not reset here: the actual key material lives in
         // CryptoVault (Keychain) and needs an explicit user-confirmed unpair
         // before deletion. Callers that want a hard reset should call

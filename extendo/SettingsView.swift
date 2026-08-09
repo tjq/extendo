@@ -220,6 +220,17 @@ private struct GeneralPane: View {
                             .foregroundColor(.secondary)
                     }
                     .settingsSearchAnchor("general.popupPosition")
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(L(.fuzzySearchLabel), isOn: Binding(
+                            get: { settingsManager.popupFuzzySearch },
+                            set: { settingsManager.popupFuzzySearch = $0 }
+                        ))
+                        Text(L(.fuzzySearchCaption))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .settingsSearchAnchor("general.fuzzySearch")
                 }
 
                 Section(L(.pastingSection)) {

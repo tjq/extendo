@@ -203,6 +203,8 @@ enum LocalizedString: String, CaseIterable {
     case plainTextInvertHint
     case trimWhitespaceLabel
     case stripTrackingLabel
+    case fuzzySearchLabel
+    case fuzzySearchCaption
 }
 
 struct LocaleInfo: Hashable {
@@ -388,7 +390,9 @@ class LocalizationManager {
                 .plainTextDefaultLabel: "Always paste as plain text",
                 .plainTextInvertHint: "Hold ⌥ while selecting to invert.",
                 .trimWhitespaceLabel: "Trim surrounding whitespace on paste",
-                .stripTrackingLabel: "Remove tracking parameters from links"
+                .stripTrackingLabel: "Remove tracking parameters from links",
+                .fuzzySearchLabel: "Fuzzy search in popup",
+                .fuzzySearchCaption: "Match scattered letters, not just exact text."
             ],
 
             // Spanish

@@ -115,9 +115,12 @@ class ClipboardPopupController {
         if searchQuery.isEmpty {
             filteredIndices = Array(all.indices)
         } else {
-            let q = searchQuery.lowercased()
+            // Fuzzy mode only broadens *matching* — it does not rank by
+            // score. `filteredIndices` stays in history order either way, so
+            // pagination and ↑/↓ selection remain stable.
+            let fuzzy = SettingsManager.shared.popupFuzzySearch
             filteredIndices = all.indices.filter { idx in
-                all[idx].searchableText.lowercased().contains(q)
+                PopupSearchFilter.matches(query: searchQuery, candidate: all[idx].searchableText, fuzzy: fuzzy)
             }
         }
         if selectedIndex >= filteredIndices.count {
