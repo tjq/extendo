@@ -1,0 +1,35 @@
+#if os(macOS)
+import XCTest
+@testable import extendo
+
+final class SettingsSearchIndexTests: XCTestCase {
+
+    func testIDsAreUnique() {
+        let ids = SettingsSearchIndex.entries.map(\.id)
+        XCTAssertEqual(ids.count, Set(ids).count, "duplicate settings-search IDs")
+    }
+
+    func testEveryPaneIsRepresented() {
+        let panes = Set(SettingsSearchIndex.entries.map(\.pane))
+        XCTAssertEqual(panes, Set(SettingsPane.allCases))
+    }
+
+    func testTitlesResolveToRealStrings() {
+        for entry in SettingsSearchIndex.entries {
+            let title = entry.title()
+            XCTAssertFalse(title.isEmpty, "\(entry.id) has empty title")
+            // L() returns the raw case name for unregistered keys — catch that.
+            XCTAssertFalse(title.allSatisfy { $0.isLowercase || $0.isNumber },
+                           "\(entry.id) title looks like a raw LocalizedString case: \(title)")
+        }
+    }
+
+    func testCoversKnownSettingsSurface() {
+        // Completeness guard: bump this floor whenever a setting is added.
+        // (Raised from the brief's 22 to 24: 23 table rows + sync.wipeHistory,
+        // a user-visible row found in SettingsView.swift but missing from the
+        // brief's table — see task-2-report.md.)
+        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 24)
+    }
+}
+#endif // os(macOS)

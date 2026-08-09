@@ -1,0 +1,210 @@
+#if os(macOS)
+import Foundation
+
+/// One searchable row in the Settings window. `title` is a closure (rather
+/// than a stored `String`) so it re-resolves live if the UI language
+/// changes; `englishTitle` and `keywords` stay fixed in English so search
+/// matches regardless of the active locale — see `LocalizationManager`'s
+/// per-key English fallback.
+struct SettingsSearchEntry: Identifiable {
+    let id: String            // stable, "pane.row" convention, e.g. "general.maxHistory"
+    let pane: SettingsPane
+    let title: () -> String   // closure so localization stays live; usually { L(.someKey) }
+    let englishTitle: String  // always matchable regardless of UI language
+    let keywords: [String]    // English synonyms users might type
+}
+
+/// Static registry mapping every user-visible row in `SettingsView` to a
+/// stable ID, so Tasks 3 (ranking) and 5 (UI anchoring) can find and jump to
+/// a specific settings row from a search query.
+///
+/// Keep this in sync with `SettingsView.swift`: when a row is added there,
+/// add a matching entry here (and bump the floor in
+/// `SettingsSearchIndexTests.testCoversKnownSettingsSurface`).
+enum SettingsSearchIndex {
+    static let entries: [SettingsSearchEntry] = [
+        // MARK: General
+
+        SettingsSearchEntry(
+            id: "general.popupShortcut",
+            pane: .general,
+            title: { L(.showPopup) },
+            englishTitle: "Popup shortcut",
+            keywords: ["hotkey", "keybinding", "summon", "open"]
+        ),
+        SettingsSearchEntry(
+            id: "general.numberShortcuts",
+            pane: .general,
+            title: { L(.pasteSlotsLabel) },
+            englishTitle: "Keyboard shortcuts",
+            keywords: ["paste", "slots", "1-9", "numeric", "hotkey"]
+        ),
+        SettingsSearchEntry(
+            id: "general.monitoring",
+            pane: .general,
+            title: { L(.monitoringLabel) },
+            englishTitle: "Clipboard monitoring",
+            keywords: ["pause", "capture", "enable", "watch"]
+        ),
+        SettingsSearchEntry(
+            id: "general.checkInterval",
+            pane: .general,
+            title: { L(.pollIntervalLabel) },
+            englishTitle: "Check interval",
+            keywords: ["poll", "frequency", "seconds", "speed"]
+        ),
+        SettingsSearchEntry(
+            id: "general.maxHistory",
+            pane: .general,
+            title: { L(.maxHistoryCount) },
+            englishTitle: "Maximum history count",
+            keywords: ["limit", "size", "items", "cap"]
+        ),
+        SettingsSearchEntry(
+            id: "general.pageSize",
+            pane: .general,
+            title: { L(.popupPageSize) },
+            englishTitle: "Items per page",
+            keywords: ["popup", "count", "page"]
+        ),
+        SettingsSearchEntry(
+            id: "general.popupPosition",
+            pane: .general,
+            title: { L(.popupPositionLabel) },
+            englishTitle: "Popup position",
+            keywords: ["corner", "mouse", "screen", "location"]
+        ),
+        SettingsSearchEntry(
+            id: "general.resetDefaults",
+            pane: .general,
+            title: { L(.resetToDefaults) },
+            englishTitle: "Reset to defaults",
+            keywords: ["restore", "factory"]
+        ),
+
+        // MARK: Appearance
+
+        SettingsSearchEntry(
+            id: "appearance.preview",
+            pane: .appearance,
+            title: { L(.appearancePreview) },
+            englishTitle: "Preview",
+            keywords: ["appearance", "live"]
+        ),
+        SettingsSearchEntry(
+            id: "appearance.theme",
+            pane: .appearance,
+            title: { L(.appearancePopupStyle) },
+            englishTitle: "Theme",
+            keywords: ["preset", "liquid glass", "dark", "light", "style"]
+        ),
+        SettingsSearchEntry(
+            id: "appearance.customColor",
+            pane: .appearance,
+            title: { L(.appearanceCustomColor) },
+            englishTitle: "Background color",
+            keywords: ["custom", "hex", "tint"]
+        ),
+        SettingsSearchEntry(
+            id: "appearance.corners",
+            pane: .appearance,
+            title: { L(.appearanceRoundedCorners) },
+            englishTitle: "Rounded corners",
+            keywords: ["square", "radius", "shape"]
+        ),
+        SettingsSearchEntry(
+            id: "appearance.highlightColor",
+            pane: .appearance,
+            title: { L(.appearanceHighlightColor) },
+            englishTitle: "Highlight color",
+            keywords: ["selection", "accent", "row"]
+        ),
+        SettingsSearchEntry(
+            id: "appearance.textColor",
+            pane: .appearance,
+            title: { L(.appearanceTextColor) },
+            englishTitle: "Text color",
+            keywords: ["font color", "foreground"]
+        ),
+        SettingsSearchEntry(
+            id: "appearance.richText",
+            pane: .appearance,
+            title: { L(.appearanceShowRichText) },
+            englishTitle: "Rich text",
+            keywords: ["formatting", "plain", "RTF"]
+        ),
+        SettingsSearchEntry(
+            id: "appearance.sourceIcons",
+            pane: .appearance,
+            title: { L(.appearanceShowSourceIcons) },
+            englishTitle: "Source icons",
+            keywords: ["app icon", "row", "compact"]
+        ),
+        SettingsSearchEntry(
+            id: "appearance.fontSize",
+            pane: .appearance,
+            title: { L(.appearanceTextSize) },
+            englishTitle: "Font size",
+            keywords: ["text size", "scale"]
+        ),
+        SettingsSearchEntry(
+            id: "appearance.iconSize",
+            pane: .appearance,
+            title: { L(.appearanceIconSize) },
+            englishTitle: "Icon size",
+            keywords: ["scale"]
+        ),
+
+        // MARK: Sync
+
+        SettingsSearchEntry(
+            id: "sync.enable",
+            pane: .sync,
+            title: { "Sync clipboard history to iCloud" },
+            englishTitle: "iCloud sync",
+            keywords: ["cloud", "devices", "iPhone", "share"]
+        ),
+        SettingsSearchEntry(
+            id: "sync.sensitive",
+            pane: .sync,
+            title: { "Also sync items that look sensitive" },
+            englishTitle: "Sync sensitive items",
+            keywords: ["passwords", "secrets", "credit card", "API key"]
+        ),
+        SettingsSearchEntry(
+            id: "sync.e2ee",
+            pane: .sync,
+            title: { "End-to-end encryption" },
+            englishTitle: "End-to-end encryption",
+            keywords: ["E2EE", "key", "fingerprint", "pairing", "security"]
+        ),
+        SettingsSearchEntry(
+            id: "sync.status",
+            pane: .sync,
+            title: { "Status" },
+            englishTitle: "Status",
+            keywords: ["last sync", "account"]
+        ),
+        // Not in the original task-2 brief table — found while reading
+        // SettingsView.swift's SyncPane. It's a distinct, user-visible,
+        // destructive settings action, so it gets its own searchable entry.
+        SettingsSearchEntry(
+            id: "sync.wipeHistory",
+            pane: .sync,
+            title: { "Wipe iCloud history…" },
+            englishTitle: "Wipe iCloud history",
+            keywords: ["erase", "delete", "remove", "clear", "iCloud"]
+        ),
+
+        // MARK: Blocklist
+
+        SettingsSearchEntry(
+            id: "blocklist.apps",
+            pane: .blocklist,
+            title: { L(.ignoredApps) },
+            englishTitle: "Ignored applications",
+            keywords: ["blocklist", "exclude", "private", "password manager"]
+        )
+    ]
+}
+#endif // os(macOS)
