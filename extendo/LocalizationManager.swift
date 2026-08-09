@@ -178,6 +178,14 @@ enum LocalizedString: String, CaseIterable {
     case menuBarIconLabel
     case hideIconLabel
     case hideIconCaption
+
+    // Paste behavior
+    case pastingSection
+    case autoPasteLabel
+    case autoPasteNeedsPermission
+    case grantAccessibility
+    case plainTextDefaultLabel
+    case plainTextInvertHint
 }
 
 struct LocaleInfo: Hashable {
@@ -341,7 +349,13 @@ class LocalizationManager {
                 .menuBarSection: "Menu bar",
                 .menuBarIconLabel: "Menu bar icon",
                 .hideIconLabel: "Hide menu bar icon",
-                .hideIconCaption: "Reopen extendo from Finder or Spotlight to show Settings."
+                .hideIconCaption: "Reopen extendo from Finder or Spotlight to show Settings.",
+                .pastingSection: "Pasting",
+                .autoPasteLabel: "Paste into the active app on selection",
+                .autoPasteNeedsPermission: "Requires Accessibility access.",
+                .grantAccessibility: "Grant Access…",
+                .plainTextDefaultLabel: "Always paste as plain text",
+                .plainTextInvertHint: "Hold ⌥ while selecting to invert."
             ],
 
             // Spanish

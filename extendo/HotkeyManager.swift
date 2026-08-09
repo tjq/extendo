@@ -119,13 +119,25 @@ class HotkeyManager {
         }
 
         // Quick-paste shortcuts (cmd+opt+1..0): set the clipboard to the
-        // matching history item; user pastes with Cmd+V. Direct paste happens
-        // in the popup flow.
+        // matching history item. With auto-paste enabled (and Accessibility
+        // granted) the item is then pasted into the frontmost app for you;
+        // otherwise it just waits on the clipboard for a manual Cmd+V.
+        //
+        // The plain-text default applies, but ⌥ can't invert it here the way
+        // it does in the popup — ⌥ is part of the chord that fires this
+        // shortcut, so it's held every single time.
         for (index, shortcut) in settingsManager.shortcuts.enumerated() {
             if let popupKey = popupKeyCode, popupKey == shortcut.keyCode { continue }
             let capturedIndex = index
             register(keyCode: UInt32(shortcut.keyCode), modifiers: modifiers) { [weak self] in
-                self?.clipboardManager?.pasteItem(at: capturedIndex)
+                guard let self else { return }
+                self.clipboardManager?.pasteItem(
+                    at: capturedIndex,
+                    asPlainText: self.settingsManager.pasteAsPlainTextByDefault
+                )
+                if self.settingsManager.autoPasteEnabled && PasteSynthesizer.isTrusted {
+                    PasteSynthesizer.synthesizeCmdV()
+                }
             }
         }
     }

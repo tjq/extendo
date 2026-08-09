@@ -466,7 +466,40 @@ final class SettingsManagerTests: XCTestCase {
     }
 
     // MARK: - Auto-paste setting
-    // The `autoPasteOnSelect` setting was removed from SettingsManager but
-    // these tests were left behind. Disabled here to keep the test target
-    // green; remove the block entirely once the broader test cleanup lands.
+
+    func testAutoPasteDefaultsToFalse() {
+        XCTAssertFalse(sut.autoPasteEnabled)
+    }
+
+    func testAutoPastePersists() {
+        sut.autoPasteEnabled = true
+
+        XCTAssertTrue(sut.autoPasteEnabled)
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: "autoPasteEnabled"))
+    }
+
+    func testResetRestoresAutoPasteOff() {
+        sut.autoPasteEnabled = true
+        sut.resetToDefaults()
+        XCTAssertFalse(sut.autoPasteEnabled)
+    }
+
+    // MARK: - Plain-text-by-default setting
+
+    func testPlainTextByDefaultDefaultsToFalse() {
+        XCTAssertFalse(sut.pasteAsPlainTextByDefault)
+    }
+
+    func testPlainTextByDefaultPersists() {
+        sut.pasteAsPlainTextByDefault = true
+
+        XCTAssertTrue(sut.pasteAsPlainTextByDefault)
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: "pasteAsPlainTextByDefault"))
+    }
+
+    func testResetRestoresPlainTextByDefaultOff() {
+        sut.pasteAsPlainTextByDefault = true
+        sut.resetToDefaults()
+        XCTAssertFalse(sut.pasteAsPlainTextByDefault)
+    }
 }

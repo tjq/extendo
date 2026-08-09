@@ -124,6 +124,20 @@ enum SettingsSearchIndex {
             keywords: ["delete all", "wipe", "erase", "clear"]
         ),
         SettingsSearchEntry(
+            id: "general.autoPaste",
+            pane: .general,
+            title: { L(.autoPasteLabel) },
+            englishTitle: "Auto-paste on selection",
+            keywords: ["paste automatically", "accessibility", "direct paste", "type"]
+        ),
+        SettingsSearchEntry(
+            id: "general.plainTextDefault",
+            pane: .general,
+            title: { L(.plainTextDefaultLabel) },
+            englishTitle: "Always paste as plain text",
+            keywords: ["formatting", "strip", "plain", "option key"]
+        ),
+        SettingsSearchEntry(
             id: "general.popupPosition",
             pane: .general,
             title: { L(.popupPositionLabel) },

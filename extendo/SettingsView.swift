@@ -138,6 +138,10 @@ private struct GeneralPane: View {
     @State private var isRecordingPopup: Bool = false
     @State private var localMonitor: Any? = nil
     @State private var showingClearHistoryConfirm: Bool = false
+    /// Accessibility trust isn't observable, and granting it happens in
+    /// System Settings — so it's sampled here and re-sampled whenever extendo
+    /// comes back to the front (i.e. when the user returns from granting it).
+    @State private var accessibilityTrusted: Bool = PasteSynthesizer.isTrusted
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -216,6 +220,44 @@ private struct GeneralPane: View {
                             .foregroundColor(.secondary)
                     }
                     .settingsSearchAnchor("general.popupPosition")
+                }
+
+                Section(L(.pastingSection)) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(L(.autoPasteLabel), isOn: Binding(
+                            get: { settingsManager.autoPasteEnabled },
+                            set: {
+                                settingsManager.autoPasteEnabled = $0
+                                // Trust may have been granted since the pane
+                                // was drawn; re-check before deciding whether
+                                // to nag about it.
+                                accessibilityTrusted = PasteSynthesizer.isTrusted
+                            }
+                        ))
+                        if settingsManager.autoPasteEnabled && !accessibilityTrusted {
+                            HStack(spacing: 8) {
+                                Text(L(.autoPasteNeedsPermission))
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                Button(L(.grantAccessibility)) {
+                                    PasteSynthesizer.requestPermission()
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+                    .settingsSearchAnchor("general.autoPaste")
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(L(.plainTextDefaultLabel), isOn: Binding(
+                            get: { settingsManager.pasteAsPlainTextByDefault },
+                            set: { settingsManager.pasteAsPlainTextByDefault = $0 }
+                        ))
+                        Text(L(.plainTextInvertHint))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .settingsSearchAnchor("general.plainTextDefault")
                 }
 
                 Section(L(.captureSection)) {
@@ -374,12 +416,16 @@ private struct GeneralPane: View {
             }
             .formStyle(.grouped)
             .onDisappear { stopRecording() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                accessibilityTrusted = PasteSynthesizer.isTrusted
+            }
             .onChange(of: highlight.scrollTarget) { _, target in
                 guard let target else { return }
                 withAnimation { proxy.scrollTo(target, anchor: .center) }
                 highlight.scrollTarget = nil
             }
             .onAppear {
+                accessibilityTrusted = PasteSynthesizer.isTrusted
                 // The pane may have just been switched to by a search hit, in
                 // which case scrollTarget was set before this pane existed.
                 if let target = highlight.scrollTarget {

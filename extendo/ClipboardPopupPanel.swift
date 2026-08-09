@@ -453,12 +453,25 @@ class ClipboardPopupController {
 
     // MARK: - Actions on items (the visible/filtered list)
 
+    /// `asPlainText: true` means a caller asked for plain text by name
+    /// (⌥⇧↩, ⌥⇧⌘-digit). Everything else — the plain-text default and the
+    /// bare ⌥ inversion — is resolved here, so a mouse click gets the same
+    /// treatment as the keyboard paths.
     private func selectVisibleItem(at visibleIndex: Int, asPlainText: Bool = false) {
         guard let manager = clipboardManager,
               visibleIndex >= 0 && visibleIndex < filteredIndices.count else {
             hide()
             return
         }
+
+        // Read the modifiers before hiding: `hide()` bounces focus, and the
+        // asyncAfter blocks below run long after ⌥ has been released.
+        let optionHeld = NSEvent.modifierFlags.contains(.option)
+        let plainText = PasteSynthesizer.resolvePlainText(
+            explicit: asPlainText,
+            defaultOn: SettingsManager.shared.pasteAsPlainTextByDefault,
+            optionHeld: optionHeld
+        )
 
         let actualIndex = filteredIndices[visibleIndex]
 
@@ -468,7 +481,14 @@ class ClipboardPopupController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             appToActivate?.activate(options: [])
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                manager.pasteItem(at: actualIndex, asPlainText: asPlainText)
+                manager.pasteItem(at: actualIndex, asPlainText: plainText)
+                // The clipboard is loaded and the previous app is frontmost
+                // again — press ⌘V for the user. Untrusted posts are dropped
+                // silently, so check first and leave the item on the
+                // clipboard for a manual paste.
+                if SettingsManager.shared.autoPasteEnabled && PasteSynthesizer.isTrusted {
+                    PasteSynthesizer.synthesizeCmdV()
+                }
             }
         }
     }

@@ -131,6 +131,8 @@ public class SettingsManager: ObservableObject {
     private let maxItemBytesKey = "maxItemBytes"
     private let menuBarIconStyleKey = "menuBarIconStyle"
     private let hideMenuBarIconKey = "hideMenuBarIcon"
+    private let autoPasteEnabledKey = "autoPasteEnabled"
+    private let pasteAsPlainTextByDefaultKey = "pasteAsPlainTextByDefault"
 
     public static let defaultMaxHistoryCount = 200
     public static let minHistoryCount = 5
@@ -450,6 +452,24 @@ public class SettingsManager: ObservableObject {
         }
     }
 
+    /// When true, choosing an item doesn't just put it on the clipboard — the
+    /// app synthesizes ⌘V so it lands in the app you were just using. Needs
+    /// Accessibility trust; see `PasteSynthesizer` (macOS-only, which is why
+    /// this flag is only ever read behind an `os(macOS)` guard).
+    @Published public var autoPasteEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(autoPasteEnabled, forKey: autoPasteEnabledKey)
+        }
+    }
+
+    /// When true, pasting strips formatting (RTF/HTML) by default. Holding ⌥
+    /// while selecting inverts it for that one paste, either direction.
+    @Published public var pasteAsPlainTextByDefault: Bool {
+        didSet {
+            UserDefaults.standard.set(pasteAsPlainTextByDefault, forKey: pasteAsPlainTextByDefaultKey)
+        }
+    }
+
     /// Stable identifier for this Mac, persisted across launches. Used so a
     /// receiving iOS device can label items "from your MacBook" without
     /// CloudKit telling it which device pushed.
@@ -484,6 +504,8 @@ public class SettingsManager: ObservableObject {
         popupShowsSourceIcons = SettingsManager.loadPopupShowsSourceIcons()
         menuBarIconStyle = SettingsManager.loadMenuBarIconStyle()
         hideMenuBarIcon = SettingsManager.loadHideMenuBarIcon()
+        autoPasteEnabled = SettingsManager.loadAutoPasteEnabled()
+        pasteAsPlainTextByDefault = SettingsManager.loadPasteAsPlainTextByDefault()
         deviceID = SettingsManager.loadOrSeedDeviceID()
     }
 
@@ -668,6 +690,17 @@ public class SettingsManager: ObservableObject {
         return UserDefaults.standard.bool(forKey: "hideMenuBarIcon")
     }
 
+    private static func loadAutoPasteEnabled() -> Bool {
+        // Default: off — it needs Accessibility trust the user hasn't
+        // granted yet, so an on-by-default flag would just silently no-op.
+        return UserDefaults.standard.bool(forKey: "autoPasteEnabled")
+    }
+
+    private static func loadPasteAsPlainTextByDefault() -> Bool {
+        // Default: off (paste keeps whatever formatting was captured).
+        return UserDefaults.standard.bool(forKey: "pasteAsPlainTextByDefault")
+    }
+
     private static func loadOrSeedDeviceID() -> String {
         if let existing = UserDefaults.standard.string(forKey: "deviceID") {
             return existing
@@ -720,6 +753,8 @@ public class SettingsManager: ObservableObject {
         popupShowsSourceIcons = true
         menuBarIconStyle = .clipboard
         hideMenuBarIcon = false
+        autoPasteEnabled = false
+        pasteAsPlainTextByDefault = false
         // E2EE state is not reset here: the actual key material lives in
         // CryptoVault (Keychain) and needs an explicit user-confirmed unpair
         // before deletion. Callers that want a hard reset should call
