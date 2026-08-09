@@ -114,6 +114,10 @@ enum LocalizedString: String, CaseIterable {
     case paneSync
     case paneBlocklist
 
+    // Settings search
+    case searchSettings
+    case searchNoResults
+
     // General pane (monitoring + polling)
     case pollIntervalLabel
     case pollIntervalHint
@@ -262,6 +266,8 @@ class LocalizationManager {
                 .paneShortcuts: "Shortcuts",
                 .paneSync: "Sync",
                 .paneBlocklist: "Blocklist",
+                .searchSettings: "Search",
+                .searchNoResults: "No Results",
                 .pollIntervalLabel: "Check the clipboard every",
                 .pollIntervalHint: "How often extendo polls the system pasteboard for changes. Lower is more responsive but uses slightly more CPU.",
                 .monitoringLabel: "Capture clipboard changes",

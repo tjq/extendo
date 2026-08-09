@@ -6,6 +6,8 @@ import Combine
 
 struct SettingsView: View {
     @State private var selectedPane: SettingsPane
+    @StateObject private var search = SettingsSearchModel()
+    @StateObject private var highlight = SettingsHighlightState()
 
     init(initialPane: SettingsPane = .general) {
         _selectedPane = State(initialValue: initialPane)
@@ -13,12 +15,47 @@ struct SettingsView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            List(selection: $selectedPane) {
-                ForEach(SettingsPane.allCases, id: \.self) { pane in
-                    SidebarRow(pane: pane).tag(pane)
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(.secondary)
+                    TextField(L(.searchSettings), text: $search.query)
+                        .textFieldStyle(.plain)
+                }
+                .padding(6)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+                .padding(8)
+
+                if search.query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    List(selection: $selectedPane) {
+                        ForEach(SettingsPane.allCases, id: \.self) { pane in
+                            SidebarRow(pane: pane).tag(pane)
+                        }
+                    }
+                    .listStyle(.sidebar)
+                } else if search.results.isEmpty {
+                    Spacer()
+                    Text(L(.searchNoResults)).foregroundColor(.secondary)
+                    Spacer()
+                } else {
+                    List(search.results) { result in
+                        Button {
+                            selectedPane = result.entry.pane
+                            highlight.flash(result.entry.id)
+                            search.query = ""
+                        } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(result.entry.title())
+                                Text(result.entry.pane.title)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .listStyle(.sidebar)
                 }
             }
-            .listStyle(.sidebar)
             .frame(width: 190)
 
             Divider()
@@ -31,6 +68,7 @@ struct SettingsView: View {
                 case .blocklist: BlocklistPane()
                 }
             }
+            .environmentObject(highlight)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(width: 680, height: 500)
@@ -963,5 +1001,22 @@ class SettingsWindowController: NSWindowController {
 
 #Preview("Settings Window") {
     SettingsView()
+}
+
+// MARK: - Settings search highlight state
+
+/// Shared between the search results list and the panes: which row to
+/// scroll to and flash after a search hit is chosen.
+final class SettingsHighlightState: ObservableObject {
+    @Published var highlightedID: String?
+    @Published var scrollTarget: String?
+
+    func flash(_ id: String) {
+        scrollTarget = id
+        highlightedID = id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
+            if self?.highlightedID == id { self?.highlightedID = nil }
+        }
+    }
 }
 #endif // os(macOS)
