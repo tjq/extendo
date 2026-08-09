@@ -273,8 +273,6 @@ final class ClipboardItemTests: XCTestCase {
 
     func testExcludingFilesSkipsAFileURLOnlyPasteboard() {
         let pasteboard = makeTestPasteboard("opts-no-files")
-        // A path that doesn't exist, so the NSImage fallback can't resurrect it
-        // as an image representation.
         let url = URL(fileURLWithPath: "/tmp/extendo-test-\(UUID().uuidString).txt")
         pasteboard.declareTypes([.fileURL], owner: nil)
         pasteboard.setString(url.absoluteString, forType: .fileURL)
@@ -283,6 +281,61 @@ final class ClipboardItemTests: XCTestCase {
         options.includeFiles = false
 
         XCTAssertNil(ClipboardItem.snapshot(from: pasteboard, blobDirectory: nil, options: options))
+    }
+
+    /// Copying an *image file* in Finder is the case where the two switches
+    /// collide: `NSImage(pasteboard:)` resolves file URLs off disk, so with
+    /// files off and images on the fallback would happily read screenshot.png
+    /// back in and record its contents as an image item.
+    func testExcludingFilesSkipsACopiedImageFile() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("extendo-imagefile-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let url = dir.appendingPathComponent("screenshot.png")
+        try pngData().write(to: url)
+
+        let pasteboard = makeTestPasteboard("opts-no-files-image")
+        pasteboard.declareTypes([.fileURL], owner: nil)
+        pasteboard.setString(url.absoluteString, forType: .fileURL)
+        // Guard against a vacuous pass: if the sandbox blocked the read, the
+        // fallback couldn't have captured anything even without the fix.
+        XCTAssertNotNil(NSImage(pasteboard: pasteboard),
+                        "NSImage couldn't read the test image file — this test would prove nothing")
+
+        var options = ClipboardItem.CaptureOptions()
+        options.includeFiles = false
+        options.includeImages = true
+
+        XCTAssertNil(
+            ClipboardItem.snapshot(from: pasteboard, blobDirectory: nil, options: options),
+            "an image file copied in Finder must not sneak in through the image fallback"
+        )
+    }
+
+    func testCopiedImageFileIsStillCapturedWhenFilesAreOn() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("extendo-imagefile-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let url = dir.appendingPathComponent("screenshot.png")
+        try pngData().write(to: url)
+
+        let pasteboard = makeTestPasteboard("opts-files-on-image")
+        pasteboard.declareTypes([.fileURL], owner: nil)
+        pasteboard.setString(url.absoluteString, forType: .fileURL)
+
+        let item = ClipboardItem.snapshot(from: pasteboard, blobDirectory: nil)
+
+        XCTAssertNotNil(item)
+        let types = Set(item?.representations.map(\.type) ?? [])
+        XCTAssertTrue(types.contains(NSPasteboard.PasteboardType.fileURL.rawValue))
+        // The image fallback still enriches the item with a rendered copy of
+        // the file (long-standing behaviour, which is why `kind` is .image
+        // rather than .file for a copied image file).
+        XCTAssertTrue(types.contains(NSPasteboard.PasteboardType.png.rawValue))
     }
 
     func testPayloadLargerThanMaxItemBytesIsRejected() {

@@ -392,8 +392,15 @@ extension ClipboardItem {
         // bypasses this — it returns whatever image is present regardless of
         // exact type. If we didn't capture any image-typed representation yet
         // but there is an image, grab a canonical PNG/TIFF copy.
+        //
+        // The fallback also resolves *file URLs* off disk, so it has to respect
+        // `includeFiles` too: with files switched off, a screenshot.png copied
+        // in Finder would otherwise come back in through this door as image
+        // data, even though its only interesting type was filtered out above.
         let hasImageRep = collected.contains { imageTypesStatic.contains($0.type) }
-        if options.includeImages, !hasImageRep, let image = NSImage(pasteboard: pasteboard) {
+        let offersFileURLs = types.contains { fileTypesStatic.contains($0.rawValue) }
+        let fallbackAllowed = options.includeImages && (options.includeFiles || !offersFileURLs)
+        if fallbackAllowed, !hasImageRep, let image = NSImage(pasteboard: pasteboard) {
             // Prefer PNG (smaller, lossless) over TIFF when both are derivable.
             if let tiff = image.tiffRepresentation,
                let bitmap = NSBitmapImageRep(data: tiff),
