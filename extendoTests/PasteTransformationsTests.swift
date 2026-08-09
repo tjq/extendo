@@ -87,6 +87,28 @@ final class PasteTransformationsTests: XCTestCase {
         XCTAssertEqual(result, input)
     }
 
+    /// Regression: per RFC 3986, everything from the first "#" onward is
+    /// fragment content — a "?" inside it (as in a hash-routed SPA link) is
+    /// not a query delimiter. The naive `firstIndex(of: "?")` found this
+    /// one anyway and treated "utm_source=x" as a stripped query, silently
+    /// corrupting the fragment. There is no real query here, so the whole
+    /// string must come back byte-identical.
+    func testStripperLeavesHashRoutedFragmentQuestionMarkUnchanged() {
+        let input = "https://example.com/#/search?utm_source=x"
+        let result = PasteTransformations.strippingTrackingParams(from: input)
+        XCTAssertEqual(result, input)
+    }
+
+    /// Both "?" orders in one string: a real query before the fragment (its
+    /// utm_source must be stripped, its non-tracking sibling kept) and a
+    /// "?" inside the fragment itself (must survive byte-identical along
+    /// with the rest of the fragment).
+    func testStripperStripsOnlyRealQueryAndLeavesFragmentQuestionMarkIntact() {
+        let input = "https://example.com/path?utm_source=x&id=1#/route?keep=this"
+        let result = PasteTransformations.strippingTrackingParams(from: input)
+        XCTAssertEqual(result, "https://example.com/path?id=1#/route?keep=this")
+    }
+
     // MARK: - apply() composition
 
     func testApplyComposesTrimThenStrip() {
