@@ -76,6 +76,29 @@ public enum HistoryRetentionPeriod: String, Codable, CaseIterable {
     }
 }
 
+/// Status item icon in the menu bar. Raw values are persisted in
+/// UserDefaults — don't rename cases without a migration.
+public enum MenuBarIconStyle: String, Codable, CaseIterable {
+    case clipboard
+    case paperclip
+    case docOnClipboard
+    case listClipboard
+
+    /// SF Symbol name for this style. `.clipboard` means "use the app's
+    /// custom drawn icon" instead — `AppDelegate.createStatusBarIcon()`'s
+    /// stretched "e" glyph, not a system symbol — so this value is never
+    /// read on that path. It still returns a real symbol name so the
+    /// property stays total rather than partial.
+    public var symbolName: String {
+        switch self {
+        case .clipboard: return "clipboard"
+        case .paperclip: return "paperclip"
+        case .docOnClipboard: return "doc.on.clipboard"
+        case .listClipboard: return "list.clipboard"
+        }
+    }
+}
+
 public class SettingsManager: ObservableObject {
     public static let shared = SettingsManager()
 
@@ -106,6 +129,8 @@ public class SettingsManager: ObservableObject {
     private let captureFilesKey = "captureFiles"
     private let captureRichTextKey = "captureRichText"
     private let maxItemBytesKey = "maxItemBytes"
+    private let menuBarIconStyleKey = "menuBarIconStyle"
+    private let hideMenuBarIconKey = "hideMenuBarIcon"
 
     public static let defaultMaxHistoryCount = 200
     public static let minHistoryCount = 5
@@ -405,6 +430,26 @@ public class SettingsManager: ObservableObject {
         }
     }
 
+    /// Status item icon. `.clipboard` (default) draws the app's custom "e"
+    /// glyph; other styles render an SF Symbol instead. AppDelegate observes
+    /// `.menuBarIconDidChange` to redraw the status item live.
+    @Published public var menuBarIconStyle: MenuBarIconStyle {
+        didSet {
+            UserDefaults.standard.set(menuBarIconStyle.rawValue, forKey: menuBarIconStyleKey)
+            NotificationCenter.default.post(name: .menuBarIconDidChange, object: nil)
+        }
+    }
+
+    /// When true, the status item is hidden entirely — extendo becomes
+    /// reachable only via its global hotkey and the Dock/Spotlight relaunch
+    /// escape hatch (`applicationShouldHandleReopen`, which reopens Settings).
+    @Published public var hideMenuBarIcon: Bool {
+        didSet {
+            UserDefaults.standard.set(hideMenuBarIcon, forKey: hideMenuBarIconKey)
+            NotificationCenter.default.post(name: .menuBarIconDidChange, object: nil)
+        }
+    }
+
     /// Stable identifier for this Mac, persisted across launches. Used so a
     /// receiving iOS device can label items "from your MacBook" without
     /// CloudKit telling it which device pushed.
@@ -437,6 +482,8 @@ public class SettingsManager: ObservableObject {
         popupTextColorHex = SettingsManager.loadOptionalColorHex(forKey: "popupTextColorHex")
         popupShowsRichText = SettingsManager.loadPopupShowsRichText()
         popupShowsSourceIcons = SettingsManager.loadPopupShowsSourceIcons()
+        menuBarIconStyle = SettingsManager.loadMenuBarIconStyle()
+        hideMenuBarIcon = SettingsManager.loadHideMenuBarIcon()
         deviceID = SettingsManager.loadOrSeedDeviceID()
     }
 
@@ -606,6 +653,21 @@ public class SettingsManager: ObservableObject {
         return UserDefaults.standard.bool(forKey: "popupShowsSourceIcons")
     }
 
+    /// Non-private (unlike its siblings) so tests can exercise the
+    /// unrecognized-raw-value fallback without rebuilding the singleton.
+    static func loadMenuBarIconStyle() -> MenuBarIconStyle {
+        guard let raw = UserDefaults.standard.string(forKey: "menuBarIconStyle"),
+              let style = MenuBarIconStyle(rawValue: raw) else {
+            return .clipboard
+        }
+        return style
+    }
+
+    private static func loadHideMenuBarIcon() -> Bool {
+        // Default: off (icon visible).
+        return UserDefaults.standard.bool(forKey: "hideMenuBarIcon")
+    }
+
     private static func loadOrSeedDeviceID() -> String {
         if let existing = UserDefaults.standard.string(forKey: "deviceID") {
             return existing
@@ -656,6 +718,8 @@ public class SettingsManager: ObservableObject {
         popupTextColorHex = nil
         popupShowsRichText = true
         popupShowsSourceIcons = true
+        menuBarIconStyle = .clipboard
+        hideMenuBarIcon = false
         // E2EE state is not reset here: the actual key material lives in
         // CryptoVault (Keychain) and needs an explicit user-confirmed unpair
         // before deletion. Callers that want a hard reset should call
@@ -707,4 +771,5 @@ extension Notification.Name {
     public static let monitoringStateDidChange = Notification.Name("monitoringStateDidChange")
     public static let pollIntervalDidChange = Notification.Name("pollIntervalDidChange")
     public static let cloudSyncStateDidChange = Notification.Name("cloudSyncStateDidChange")
+    public static let menuBarIconDidChange = Notification.Name("menuBarIconDidChange")
 }

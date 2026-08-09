@@ -381,6 +381,90 @@ final class SettingsManagerTests: XCTestCase {
         XCTAssertFalse(sut.clearHistoryOnQuit)
     }
 
+    // MARK: - Menu bar icon style
+
+    func testDefaultMenuBarIconStyleIsClipboard() {
+        XCTAssertEqual(sut.menuBarIconStyle, .clipboard)
+    }
+
+    func testMenuBarIconStylePersistsAndRoundTrips() {
+        sut.menuBarIconStyle = .paperclip
+
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "menuBarIconStyle"), "paperclip")
+        XCTAssertEqual(SettingsManager.loadMenuBarIconStyle(), .paperclip)
+    }
+
+    func testMenuBarIconStyleCorruptRawValueFallsBackToClipboard() {
+        UserDefaults.standard.set("not-a-real-style", forKey: "menuBarIconStyle")
+
+        XCTAssertEqual(SettingsManager.loadMenuBarIconStyle(), .clipboard)
+    }
+
+    func testMenuBarIconStyleChangePostsNotification() {
+        let expectation = XCTestExpectation(description: "menu bar icon change posted")
+
+        let observer = NotificationCenter.default.addObserver(
+            forName: .menuBarIconDidChange,
+            object: nil,
+            queue: .main
+        ) { _ in
+            expectation.fulfill()
+        }
+
+        sut.menuBarIconStyle = .listClipboard
+
+        wait(for: [expectation], timeout: 1.0)
+        NotificationCenter.default.removeObserver(observer)
+    }
+
+    func testResetRestoresClipboardIconStyle() {
+        sut.menuBarIconStyle = .docOnClipboard
+        sut.resetToDefaults()
+        XCTAssertEqual(sut.menuBarIconStyle, .clipboard)
+    }
+
+    func testMenuBarIconSymbolNames() {
+        XCTAssertEqual(MenuBarIconStyle.paperclip.symbolName, "paperclip")
+        XCTAssertEqual(MenuBarIconStyle.docOnClipboard.symbolName, "doc.on.clipboard")
+        XCTAssertEqual(MenuBarIconStyle.listClipboard.symbolName, "list.clipboard")
+    }
+
+    // MARK: - Hide menu bar icon
+
+    func testHideMenuBarIconDefaultsToFalse() {
+        XCTAssertFalse(sut.hideMenuBarIcon)
+    }
+
+    func testHideMenuBarIconPersists() {
+        sut.hideMenuBarIcon = true
+
+        XCTAssertTrue(sut.hideMenuBarIcon)
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: "hideMenuBarIcon"))
+    }
+
+    func testHideMenuBarIconChangePostsNotification() {
+        let expectation = XCTestExpectation(description: "hide icon change posted")
+
+        let observer = NotificationCenter.default.addObserver(
+            forName: .menuBarIconDidChange,
+            object: nil,
+            queue: .main
+        ) { _ in
+            expectation.fulfill()
+        }
+
+        sut.hideMenuBarIcon = true
+
+        wait(for: [expectation], timeout: 1.0)
+        NotificationCenter.default.removeObserver(observer)
+    }
+
+    func testResetRestoresHideMenuBarIcon() {
+        sut.hideMenuBarIcon = true
+        sut.resetToDefaults()
+        XCTAssertFalse(sut.hideMenuBarIcon)
+    }
+
     // MARK: - Auto-paste setting
     // The `autoPasteOnSelect` setting was removed from SettingsManager but
     // these tests were left behind. Disabled here to keep the test target

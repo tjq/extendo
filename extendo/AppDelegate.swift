@@ -171,6 +171,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil
         )
 
+        // Listen for menu bar icon style / visibility changes.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(menuBarIconSettingDidChange),
+            name: .menuBarIconDidChange,
+            object: nil
+        )
+
         // Listen for clipboard item set to provide visual feedback
         NotificationCenter.default.addObserver(
             self,
@@ -188,6 +196,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if CloudSyncEngine.isCloudKitEntitled {
             NSApplication.shared.registerForRemoteNotifications()
         }
+    }
+
+    /// Escape hatch for `hideMenuBarIcon`: with the status item hidden there
+    /// is no click target to reach Settings from, so relaunching extendo
+    /// while it's already running (Finder, Spotlight, Dock) reopens Settings
+    /// instead of doing nothing. The hotkey-summoned popup keeps working
+    /// regardless of icon visibility.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        openSettings()
+        return false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -290,6 +308,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func monitoringStateDidChange() {
+        refreshStatusItemIcon()
+    }
+
+    @objc private func menuBarIconSettingDidChange() {
         refreshStatusItemIcon()
     }
 
@@ -527,11 +549,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshStatusItemIcon() {
+        statusItem.isVisible = !SettingsManager.shared.hideMenuBarIcon
         guard let button = statusItem.button else { return }
-        button.image = createStatusBarIcon()
+        button.image = statusBarIcon(for: SettingsManager.shared.menuBarIconStyle)
         // Dim when paused so users can see at a glance that we're not
         // capturing copies.
         button.alphaValue = SettingsManager.shared.isMonitoringEnabled ? 1.0 : 0.4
+    }
+
+    /// Renders the status item's icon for a given style. `.clipboard` keeps
+    /// the app's custom drawn "e" glyph; every other style is a template SF
+    /// Symbol so it tints correctly in light/dark and menu-bar-tinted modes.
+    private func statusBarIcon(for style: MenuBarIconStyle) -> NSImage? {
+        guard style != .clipboard else { return createStatusBarIcon() }
+        let image = NSImage(systemSymbolName: style.symbolName, accessibilityDescription: L(.clipboardHistory))
+        image?.isTemplate = true
+        return image
     }
 
     private func createStatusBarIcon() -> NSImage? {

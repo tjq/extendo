@@ -210,6 +210,20 @@ enum SettingsSearchIndex {
             englishTitle: "Icon size",
             keywords: ["scale"]
         ),
+        SettingsSearchEntry(
+            id: "appearance.menuBarIcon",
+            pane: .appearance,
+            title: { L(.menuBarIconLabel) },
+            englishTitle: "Menu bar icon",
+            keywords: ["glyph", "symbol", "status bar"]
+        ),
+        SettingsSearchEntry(
+            id: "appearance.hideMenuBarIcon",
+            pane: .appearance,
+            title: { L(.hideIconLabel) },
+            englishTitle: "Hide menu bar icon",
+            keywords: ["invisible", "hotkey only", "headless", "hide icon"]
+        ),
 
         // MARK: Sync
 

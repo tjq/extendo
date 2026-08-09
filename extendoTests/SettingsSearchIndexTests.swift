@@ -31,8 +31,10 @@ final class SettingsSearchIndexTests: XCTestCase {
         // brief's table — see task-2-report.md. Raised 24->25 for
         // general.launchAtLogin — see task-1-report.md. Raised 25->28 for
         // general.retention / clearOnQuit / clearHistory — see task-2-report.md.
-        // Raised 28->32 for the four Capture rows — see task-3-report.md.)
-        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 32)
+        // Raised 28->32 for the four Capture rows — see task-3-report.md.
+        // Raised 32->34 for appearance.menuBarIcon / appearance.hideMenuBarIcon
+        // — see task-4-report.md.)
+        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 34)
     }
 }
 #endif // os(macOS)

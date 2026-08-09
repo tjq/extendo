@@ -589,6 +589,29 @@ struct AppearancePane: View {
                             .foregroundColor(.secondary)
                     }
                 }
+
+                Section(L(.menuBarSection)) {
+                    Picker(L(.menuBarIconLabel), selection: Binding(
+                        get: { settingsManager.menuBarIconStyle },
+                        set: { settingsManager.menuBarIconStyle = $0 }
+                    )) {
+                        ForEach(MenuBarIconStyle.allCases, id: \.self) { style in
+                            Image(systemName: style.symbolName).tag(style)
+                        }
+                    }
+                    .settingsSearchAnchor("appearance.menuBarIcon")
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(L(.hideIconLabel), isOn: Binding(
+                            get: { settingsManager.hideMenuBarIcon },
+                            set: { settingsManager.hideMenuBarIcon = $0 }
+                        ))
+                        Text(L(.hideIconCaption))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .settingsSearchAnchor("appearance.hideMenuBarIcon")
+                }
             }
             .formStyle(.grouped)
             .onChange(of: highlight.scrollTarget) { _, target in

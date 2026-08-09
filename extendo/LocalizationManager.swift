@@ -172,6 +172,12 @@ enum LocalizedString: String, CaseIterable {
     // Menu bar popup header
     case itemsHeader
     case pinnedSection
+
+    // Menu bar icon settings
+    case menuBarSection
+    case menuBarIconLabel
+    case hideIconLabel
+    case hideIconCaption
 }
 
 struct LocaleInfo: Hashable {
@@ -331,7 +337,11 @@ class LocalizationManager {
                 .appearancePreview: "Preview",
                 .appearanceLiquidGlassNote: "Liquid Glass uses the system glass material on macOS 26 and later; older versions show a translucent approximation.",
                 .itemsHeader: "Items: %d",
-                .pinnedSection: "Pinned"
+                .pinnedSection: "Pinned",
+                .menuBarSection: "Menu bar",
+                .menuBarIconLabel: "Menu bar icon",
+                .hideIconLabel: "Hide menu bar icon",
+                .hideIconCaption: "Reopen extendo from Finder or Spotlight to show Settings."
             ],
 
             // Spanish
