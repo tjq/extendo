@@ -191,11 +191,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        // Opt-in privacy backstop: leave nothing on disk between sessions.
-        // Pinned items go too — "clear history on quit" that quietly kept some
-        // of it would be a lie.
+        // Opt-in privacy backstop: drop the unpinned history on this Mac.
+        // Pinned items are the user's deliberate keeps, so they survive — the
+        // toggle's caption says so. Local-only: the sync engine's flush is
+        // debounced onto a queue that won't outlive this call.
         if SettingsManager.shared.clearHistoryOnQuit {
-            clipboardManager?.clearAll()
+            clipboardManager?.clearHistory(propagatesToSync: false)
         }
     }
 

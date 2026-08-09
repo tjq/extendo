@@ -6,6 +6,19 @@ import AppKit
 /// directory. The manager's clipboard-polling timer doesn't matter for these
 /// tests because we manipulate `items` indirectly via the same public hooks
 /// the app uses (`setHistory` in DEBUG, `togglePin`, `removeItem`, etc).
+/// Records what the manager would have pushed to CloudKit. The real
+/// `CloudSyncEngine` drops every call until `start()` has reached the network,
+/// so asserting against it would pass no matter what the manager did.
+private final class RecordingSyncEngine: ClipboardSyncScheduling {
+    var tombstonedIDs: [UUID] = []
+    var uploadedIDs: [UUID] = []
+    var pinChangedIDs: [UUID] = []
+
+    func scheduleUpload(_ item: ClipboardItem) { uploadedIDs.append(item.id) }
+    func scheduleTombstone(_ itemID: UUID) { tombstonedIDs.append(itemID) }
+    func schedulePinChange(_ item: ClipboardItem) { pinChangedIDs.append(item.id) }
+}
+
 final class ClipboardManagerTests: XCTestCase {
 
     var sut: ClipboardManager!
@@ -259,6 +272,85 @@ final class ClipboardManagerTests: XCTestCase {
         let reloadedAgain = ClipboardManager(storageDirectory: tempDir)
         reloadedAgain.stopPolling()
         XCTAssertEqual(reloadedAgain.items.map { $0.displayText }, ["fresh"])
+    }
+
+    // MARK: - Retention is local-only
+
+    func testPruneExpiredSchedulesNoTombstones() {
+        let engine = RecordingSyncEngine()
+        sut.syncEngine = engine
+        SettingsManager.shared.historyRetentionPeriod = .day
+        sut.setItems([agedItem("old", daysAgo: 2), ClipboardItem.previewText("fresh")])
+
+        let removed = sut.pruneExpired()
+
+        // The prune really happened...
+        XCTAssertEqual(removed.count, 1)
+        XCTAssertEqual(sut.items.map { $0.displayText }, ["fresh"])
+        // ...and none of it propagated: retention is a per-device policy, so
+        // expiring an item here must not delete it off the user's iPhone.
+        XCTAssertTrue(engine.tombstonedIDs.isEmpty)
+    }
+
+    func testTighteningRetentionSchedulesNoTombstones() {
+        let engine = RecordingSyncEngine()
+        sut.syncEngine = engine
+        sut.setItems([agedItem("old", daysAgo: 2), ClipboardItem.previewText("fresh")])
+
+        SettingsManager.shared.historyRetentionPeriod = .day
+
+        let exp = expectation(description: "prune runs")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { exp.fulfill() }
+        wait(for: [exp], timeout: 1.0)
+
+        XCTAssertEqual(sut.items.map { $0.displayText }, ["fresh"])
+        XCTAssertTrue(engine.tombstonedIDs.isEmpty)
+    }
+
+    func testLoweringCapStillSchedulesTombstones() {
+        // Guards the other half of the rule: the *count* cap is a shared
+        // policy and does propagate, so the double isn't just always-empty.
+        let engine = RecordingSyncEngine()
+        sut.syncEngine = engine
+        SettingsManager.shared.maxHistoryCount = 50
+        sut.setItems(["A", "B", "C", "D", "E", "F", "G", "H"].map { ClipboardItem.previewText($0) })
+
+        // 8 items, cap drops to the minimum of 5 — three have to go.
+        SettingsManager.shared.maxHistoryCount = SettingsManager.minHistoryCount
+
+        let exp = expectation(description: "trim runs")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { exp.fulfill() }
+        wait(for: [exp], timeout: 1.0)
+
+        XCTAssertEqual(sut.items.count, 5)
+        XCTAssertEqual(engine.tombstonedIDs.count, 3)
+    }
+
+    // MARK: - Clear-on-quit path
+
+    func testQuitTimeClearRemovesUnpinnedOnlyAndDoesNotPropagate() {
+        let engine = RecordingSyncEngine()
+        sut.syncEngine = engine
+        let pinned = ClipboardItem.previewText("keep-me", pinned: true)
+        sut.setItems([pinned, ClipboardItem.previewText("scratch")])
+
+        // Exactly what `applicationWillTerminate` calls.
+        sut.clearHistory(propagatesToSync: false)
+
+        XCTAssertEqual(sut.items.map { $0.displayText }, ["keep-me"])
+        XCTAssertTrue(sut.items[0].isPinned)
+        XCTAssertTrue(engine.tombstonedIDs.isEmpty)
+    }
+
+    func testClearHistoryPropagatesToSyncByDefault() {
+        let engine = RecordingSyncEngine()
+        sut.syncEngine = engine
+        let scratch = ClipboardItem.previewText("scratch")
+        sut.setItems([ClipboardItem.previewText("keep-me", pinned: true), scratch])
+
+        sut.clearHistory()
+
+        XCTAssertEqual(engine.tombstonedIDs, [scratch.id])
     }
 
     func testTighteningRetentionPrunesExistingItems() {

@@ -275,10 +275,15 @@ private struct GeneralPane: View {
                     }
                     .settingsSearchAnchor("general.retention")
 
-                    Toggle(L(.clearOnQuitLabel), isOn: Binding(
-                        get: { settingsManager.clearHistoryOnQuit },
-                        set: { settingsManager.clearHistoryOnQuit = $0 }
-                    ))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(L(.clearOnQuitLabel), isOn: Binding(
+                            get: { settingsManager.clearHistoryOnQuit },
+                            set: { settingsManager.clearHistoryOnQuit = $0 }
+                        ))
+                        Text(L(.clearOnQuitCaption))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
                     .settingsSearchAnchor("general.clearOnQuit")
 
                     Button(L(.clearHistoryNow), role: .destructive) {

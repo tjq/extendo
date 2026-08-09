@@ -6,6 +6,19 @@ extension Notification.Name {
     static let clipboardItemSet = Notification.Name("clipboardItemSet")
 }
 
+/// The slice of `CloudSyncEngine` the clipboard manager actually talks to.
+/// Narrow on purpose: it lets tests stand in a recording double and assert
+/// which local mutations do and don't propagate. The real engine silently
+/// drops every call until `start()` has reached CloudKit, which would make
+/// those assertions vacuous.
+protocol ClipboardSyncScheduling: AnyObject {
+    func scheduleUpload(_ item: ClipboardItem)
+    func scheduleTombstone(_ itemID: UUID)
+    func schedulePinChange(_ item: ClipboardItem)
+}
+
+extension CloudSyncEngine: ClipboardSyncScheduling {}
+
 /// Captures the user's clipboard history, persists it across launches, and
 /// pastes items back into the focused app on demand.
 class ClipboardManager {
@@ -27,7 +40,7 @@ class ClipboardManager {
     /// Optional cloud sync engine. Set by `AppDelegate` after construction;
     /// when present, local mutations are mirrored to CloudKit and remote
     /// mutations are applied via `applyRemoteUpsert` / `applyRemoteDelete`.
-    var syncEngine: CloudSyncEngine?
+    var syncEngine: ClipboardSyncScheduling?
 
     private let settings: SettingsManager
 
@@ -89,10 +102,7 @@ class ClipboardManager {
 
         startWatchingStorageDirectory()
 
-        // Items that expired while the app was closed. No tombstones are
-        // scheduled here — `syncEngine` is attached by AppDelegate after
-        // construction, and each device applies its own retention rule to its
-        // own copy anyway.
+        // Retire anything that expired while the app was closed.
         pruneExpired()
     }
 
@@ -121,9 +131,8 @@ class ClipboardManager {
     }
 
     private func handleRetentionChanged() {
-        for removedID in pruneExpired() {
-            syncEngine?.scheduleTombstone(removedID)
-        }
+        // Local-only, like every other prune path — see `pruneExpired`.
+        pruneExpired()
     }
 
     private func handleMonitoringStateChanged() {
@@ -217,12 +226,8 @@ class ClipboardManager {
     /// Insert a captured item into history with dedup, pinning, and trim rules.
     private func ingest(_ item: ClipboardItem) {
         // A new copy is the app's natural heartbeat — the moment to retire
-        // anything that has aged out since the last one. Tombstones go out
-        // here rather than at the end because the pinned-duplicate branch
-        // below returns early.
-        for expiredID in pruneExpired() {
-            syncEngine?.scheduleTombstone(expiredID)
-        }
+        // anything that has aged out since the last one.
+        pruneExpired()
 
         let signature = contentSignature(for: item)
 
@@ -303,9 +308,17 @@ class ClipboardManager {
     /// deleting their blobs and persisting the result. Pinned items never
     /// expire, and `.forever` prunes nothing.
     ///
+    /// **Local-only.** Retention is a per-device policy, so no call site
+    /// schedules sync tombstones for what this removes — otherwise a Mac set
+    /// to "keep for a day" would delete history off an iPhone set to
+    /// "forever". The accepted cost: a synced copy pruned here can reappear
+    /// on a full CloudKit refetch, and is simply pruned again at the next
+    /// prune point. (The count cap in `trimToMaxCount` is a different rule
+    /// and does still propagate.)
+    ///
     /// - Parameter now: The instant to measure ages against; injectable for
     ///   tests.
-    /// - Returns: The IDs removed, so callers can schedule sync tombstones.
+    /// - Returns: The IDs removed, for callers that want to report on them.
     @discardableResult
     func pruneExpired(now: Date = Date()) -> [UUID] {
         guard let maxAge = settings.historyRetentionPeriod.maxAge else { return [] }
@@ -363,13 +376,21 @@ class ClipboardManager {
     // MARK: - Mutations
 
     /// Wipe history. Pinned items are preserved.
-    func clearHistory() {
+    ///
+    /// - Parameter propagatesToSync: Pass false to keep the wipe on this Mac.
+    ///   Used by the clear-on-quit path: the sync engine's flush is debounced
+    ///   onto a background queue that dies with the process, so tombstones
+    ///   enqueued at termination would never be sent — and an implicit
+    ///   cross-device delete isn't wanted there anyway. The explicit
+    ///   cross-device wipe lives in Settings → Sync.
+    func clearHistory(propagatesToSync: Bool = true) {
         let kept = items.filter { $0.isPinned }
         let removed = items.filter { !$0.isPinned }
         items = kept
         removed.forEach { deleteBlobs(for: $0) }
         persistToDisk()
         NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
+        guard propagatesToSync else { return }
         for r in removed {
             syncEngine?.scheduleTombstone(r.id)
         }

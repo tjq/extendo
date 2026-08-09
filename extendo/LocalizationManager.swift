@@ -68,6 +68,7 @@ enum LocalizedString: String, CaseIterable {
     case retentionMonth
     case retentionForever
     case clearOnQuitLabel
+    case clearOnQuitCaption
     case clearHistoryNow
     case clearHistoryConfirm
     case ignoredApps
@@ -244,6 +245,7 @@ class LocalizationManager {
                 .retentionMonth: "For a month",
                 .retentionForever: "Forever",
                 .clearOnQuitLabel: "Clear history on quit",
+                .clearOnQuitCaption: "Clears unpinned items on this Mac only.",
                 .clearHistoryNow: "Clear History…",
                 .clearHistoryConfirm: "Delete all unpinned history? Pinned items are kept.",
                 .ignoredApps: "Ignored apps",
