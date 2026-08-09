@@ -464,16 +464,23 @@ class ClipboardPopupController {
             return
         }
 
+        let actualIndex = filteredIndices[visibleIndex]
+
         // Read the modifiers before hiding: `hide()` bounces focus, and the
-        // asyncAfter blocks below run long after ⌥ has been released.
+        // asyncAfter blocks below run long after ⌥ has been released. The
+        // item's kind is read here too — pasting as plain text writes a
+        // label for anything that isn't text, so the standing default has to
+        // know what it's about to flatten.
         let optionHeld = NSEvent.modifierFlags.contains(.option)
+        let kind = manager.items.indices.contains(actualIndex)
+            ? manager.items[actualIndex].kind
+            : ClipboardItem.Kind.other
         let plainText = PasteSynthesizer.resolvePlainText(
             explicit: asPlainText,
             defaultOn: SettingsManager.shared.pasteAsPlainTextByDefault,
-            optionHeld: optionHeld
+            optionHeld: optionHeld,
+            kind: kind
         )
-
-        let actualIndex = filteredIndices[visibleIndex]
 
         let appToActivate = previousApp
         hide(restoreFocus: false)

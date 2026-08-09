@@ -49,12 +49,34 @@ enum PasteSynthesizer {
     /// post is a no-op, not an error.
     static func synthesizeCmdV(postEvent: (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }) {
         let source = CGEventSource(stateID: .combinedSessionState)
+
+        // Every path that gets here fires while the triggering chord is still
+        // physically down: ⌘⌥+digit runs its hotkey callback on the key-down,
+        // and the popup's ⌥⇧↩ / ⌥⇧⌘-digit paste lands 150 ms later — well
+        // inside a normal key hold. `.cghidEventTap` injects at hardware
+        // level, where a session-state source merges what we post with what
+        // is actually held, so the receiving app can see ⌘⌥V instead of ⌘V.
+        // In Finder that is "Move Item Here" — a destructive move, not a
+        // paste.
+        //
+        // Suppressing local *keyboard* events for the suppression interval
+        // that follows our post means the app sees only the flags set below.
+        // Mouse and system-defined events stay permitted so the pointer and
+        // media keys don't freeze for that interval.
+        source?.setLocalEventsFilterDuringSuppressionState(
+            [.permitLocalMouseEvents, .permitSystemDefinedEvents],
+            state: .eventSuppressionStateSuppressionInterval
+        )
+
         guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: vKeyCode, keyDown: false) else {
             return
         }
-        // ⌘ stays down across both events; releasing it between them reads as
-        // a bare "v" to anything watching the modifier state.
+        // Assignment, not `insert`: a freshly created event is born carrying
+        // whatever modifiers are physically down, and the ⌥ from the chord
+        // must not ride along. ⌘ stays down across both events — releasing it
+        // between them reads as a bare "v" to anything watching modifier
+        // state.
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
 
@@ -70,15 +92,43 @@ enum PasteSynthesizer {
         defaultOn != optionHeld
     }
 
-    /// The same decision, composed with a caller that asked for plain text by
-    /// name (the popup's ⌥⇧↩ and ⌥⇧⌘-digit bindings).
+    /// Whether the plain-text *default* is meaningful for an item of this
+    /// kind.
     ///
-    /// Those bindings hold ⌥, so feeding them through the bare XOR with the
-    /// plain-text default already on would invert their explicit request into
-    /// a rich-text paste. An explicit request therefore wins outright, and the
-    /// XOR only decides the cases where nobody asked for anything specific.
-    static func resolvePlainText(explicit: Bool, defaultOn: Bool, optionHeld: Bool) -> Bool {
-        explicit || effectivePlainText(defaultOn: defaultOn, optionHeld: optionHeld)
+    /// Pasting as plain text writes `ClipboardItem.displayText`, which for a
+    /// non-text item is a **label**, not content — "Image 1920×1080",
+    /// "report.pdf", "Clipboard item". Applying a standing preference to
+    /// those would quietly replace a copied image with a string describing
+    /// it, and on the ⌘⌥-digit path there is no ⌥ left to invert with. So the
+    /// default (and its ⌥ inversion) only reaches text and rich text.
+    static func plainTextDefaultApplies(to kind: ClipboardItem.Kind) -> Bool {
+        switch kind {
+        case .text, .richText:
+            return true
+        case .image, .file, .other:
+            return false
+        }
+    }
+
+    /// The whole plain-text decision for one paste.
+    ///
+    /// - `explicit` is a caller that asked for plain text by name (the
+    ///   popup's ⌥⇧↩ and ⌥⇧⌘-digit bindings). Those bindings hold ⌥, so
+    ///   feeding them through the bare XOR with the default already on would
+    ///   invert their request into a rich-text paste — an explicit request
+    ///   therefore wins outright, for every kind, which is the behavior those
+    ///   bindings have always had.
+    /// - Otherwise the standing default (XOR ⌥) decides, but only for kinds
+    ///   it can express; see `plainTextDefaultApplies(to:)`.
+    static func resolvePlainText(
+        explicit: Bool,
+        defaultOn: Bool,
+        optionHeld: Bool,
+        kind: ClipboardItem.Kind
+    ) -> Bool {
+        if explicit { return true }
+        guard plainTextDefaultApplies(to: kind) else { return false }
+        return effectivePlainText(defaultOn: defaultOn, optionHeld: optionHeld)
     }
 }
 #endif // os(macOS)

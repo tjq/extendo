@@ -123,18 +123,27 @@ class HotkeyManager {
         // granted) the item is then pasted into the frontmost app for you;
         // otherwise it just waits on the clipboard for a manual Cmd+V.
         //
-        // The plain-text default applies, but ⌥ can't invert it here the way
-        // it does in the popup — ⌥ is part of the chord that fires this
-        // shortcut, so it's held every single time.
+        // The plain-text default applies to text items, but ⌥ can't invert it
+        // here the way it does in the popup — ⌥ is part of the chord that
+        // fires this shortcut, so it's held every single time. That also
+        // means a mis-applied default is unescapable on this path, which is
+        // why `resolvePlainText` refuses to flatten images and files into
+        // their labels.
         for (index, shortcut) in settingsManager.shortcuts.enumerated() {
             if let popupKey = popupKeyCode, popupKey == shortcut.keyCode { continue }
             let capturedIndex = index
             register(keyCode: UInt32(shortcut.keyCode), modifiers: modifiers) { [weak self] in
-                guard let self else { return }
-                self.clipboardManager?.pasteItem(
-                    at: capturedIndex,
-                    asPlainText: self.settingsManager.pasteAsPlainTextByDefault
+                guard let self, let manager = self.clipboardManager else { return }
+                let kind = manager.items.indices.contains(capturedIndex)
+                    ? manager.items[capturedIndex].kind
+                    : ClipboardItem.Kind.other
+                let plainText = PasteSynthesizer.resolvePlainText(
+                    explicit: false,
+                    defaultOn: self.settingsManager.pasteAsPlainTextByDefault,
+                    optionHeld: false,
+                    kind: kind
                 )
+                manager.pasteItem(at: capturedIndex, asPlainText: plainText)
                 if self.settingsManager.autoPasteEnabled && PasteSynthesizer.isTrusted {
                     PasteSynthesizer.synthesizeCmdV()
                 }
