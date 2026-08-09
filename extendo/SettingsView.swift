@@ -1102,6 +1102,8 @@ private struct BlocklistPane: View {
     @ObservedObject private var settingsManager = SettingsManager.shared
     @EnvironmentObject private var highlight: SettingsHighlightState
     @State private var newBundleID: String = ""
+    @State private var newContentPattern: String = ""
+    @State private var contentPatternIsInvalid: Bool = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -1135,6 +1137,57 @@ private struct BlocklistPane: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 Button(L(.removeBundleID)) {
                                     settingsManager.removeIgnoredBundleIdentifier(bundleID)
+                                }
+                                .buttonStyle(.plain)
+                                .font(.caption)
+                                .foregroundColor(.red)
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    Text(L(.contentPatternsCaption))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+
+                    HStack {
+                        TextField(L(.contentPatternAddPlaceholder), text: $newContentPattern)
+                            .textFieldStyle(.roundedBorder)
+                            .onChange(of: newContentPattern) { _, _ in
+                                contentPatternIsInvalid = false
+                            }
+                        Button(L(.addBundleID)) {
+                            if settingsManager.addIgnoredContentPattern(newContentPattern) {
+                                newContentPattern = ""
+                                contentPatternIsInvalid = false
+                            } else {
+                                contentPatternIsInvalid = true
+                            }
+                        }
+                        .disabled(newContentPattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    .settingsSearchAnchor("blocklist.contentPatterns")
+
+                    if contentPatternIsInvalid {
+                        Text(L(.contentPatternInvalid))
+                            .font(.caption)
+                            .foregroundColor(.red)
+                    }
+                } header: {
+                    Text(L(.contentPatternsSection))
+                }
+
+                if !settingsManager.ignoredContentPatterns.isEmpty {
+                    Section {
+                        ForEach(settingsManager.ignoredContentPatterns, id: \.self) { pattern in
+                            HStack {
+                                Text(pattern)
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundColor(.primary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Button(L(.removeBundleID)) {
+                                    settingsManager.removeIgnoredContentPattern(pattern)
                                 }
                                 .buttonStyle(.plain)
                                 .font(.caption)

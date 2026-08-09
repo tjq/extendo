@@ -617,6 +617,94 @@ final class ClipboardManagerTests: XCTestCase {
         XCTAssertTrue(sut.shouldCaptureItem(scan))
     }
 
+    // MARK: - Pattern-based ignore rules
+
+    private static let fakeGithubToken = "ghp_abcdefghijklmnopqrstuvwxyz012345"
+    private static let ignoredPatternGithubToken = "ghp_[A-Za-z0-9]{20,}"
+
+    func testMatchesIgnoredPatternDetectsMatchingText() throws {
+        let regex = try XCTUnwrap(try? NSRegularExpression(pattern: Self.ignoredPatternGithubToken))
+
+        XCTAssertTrue(ClipboardManager.matchesIgnoredPattern(Self.fakeGithubToken, patterns: [regex]))
+    }
+
+    func testMatchesIgnoredPatternDoesNotMatchProse() throws {
+        let regex = try XCTUnwrap(try? NSRegularExpression(pattern: Self.ignoredPatternGithubToken))
+
+        XCTAssertFalse(ClipboardManager.matchesIgnoredPattern(Self.plainSample, patterns: [regex]))
+    }
+
+    func testMatchesIgnoredPatternWithEmptyPatternListMatchesNothing() {
+        XCTAssertFalse(ClipboardManager.matchesIgnoredPattern(Self.fakeGithubToken, patterns: []))
+    }
+
+    func testShouldCaptureItemRejectsTextMatchingAnIgnoredPattern() {
+        SettingsManager.shared.addIgnoredContentPattern(Self.ignoredPatternGithubToken)
+        sut = ClipboardManager(storageDirectory: tempDir)
+        sut.stopPolling()
+
+        XCTAssertFalse(sut.shouldCaptureItem(ClipboardItem.previewText(Self.fakeGithubToken)))
+        XCTAssertTrue(sut.shouldCaptureItem(ClipboardItem.previewText(Self.plainSample)))
+    }
+
+    /// Unlike `looksSensitive`, pattern matching isn't kind-gated: a `.file`
+    /// item's `searchableText` is its filename, and users may deliberately
+    /// want to ignore files by a name pattern.
+    func testShouldCaptureItemMatchesFileItemFilenames() {
+        SettingsManager.shared.addIgnoredContentPattern("^secret-.*\\.txt$")
+        sut = ClipboardManager(storageDirectory: tempDir)
+        sut.stopPolling()
+
+        let matching = ClipboardItem.previewFile(["/Users/someone/secret-notes.txt"])
+        let nonMatching = ClipboardItem.previewFile(["/Users/someone/notes.txt"])
+
+        XCTAssertFalse(sut.shouldCaptureItem(matching))
+        XCTAssertTrue(sut.shouldCaptureItem(nonMatching))
+    }
+
+    /// Same guarantee as the never-capture-sensitive path: a pattern-rejected
+    /// item must not leave orphaned blobs on disk.
+    func testPatternRejectionDeletesBlobsSnapshotAlreadyWrote() throws {
+        SettingsManager.shared.addIgnoredContentPattern(Self.ignoredPatternGithubToken)
+        sut = ClipboardManager(storageDirectory: tempDir)
+        sut.stopPolling()
+
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("extendo-test-\(UUID().uuidString)"))
+        pasteboard.declareTypes([.string, .rtf], owner: nil)
+        pasteboard.setString(Self.fakeGithubToken, forType: .string)
+        pasteboard.setData(Data(repeating: 0x41, count: 200 * 1024), forType: .rtf)
+
+        let item = try XCTUnwrap(ClipboardItem.snapshot(
+            from: pasteboard,
+            blobDirectory: sut.blobDirectory
+        ))
+        let blobDirectory = try XCTUnwrap(sut.blobDirectory)
+        let itemBlobs = blobDirectory.appendingPathComponent(item.id.uuidString, isDirectory: true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: itemBlobs.path),
+                      "snapshot didn't externalize anything, so this test proves nothing")
+
+        sut.captureOrDiscard(item)
+
+        XCTAssertTrue(sut.items.isEmpty, "pattern-matched copy must not be recorded")
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: itemBlobs.path),
+            "rejected capture left content on disk as an orphaned blob"
+        )
+    }
+
+    func testPatternCacheRebuildsWhenSettingsChangeAfterInit() {
+        // No pattern registered yet — the freshly-built manager's cache is empty.
+        XCTAssertTrue(sut.shouldCaptureItem(ClipboardItem.previewText(Self.fakeGithubToken)))
+
+        SettingsManager.shared.addIgnoredContentPattern(Self.ignoredPatternGithubToken)
+
+        let exp = expectation(description: "cache rebuild runs")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { exp.fulfill() }
+        wait(for: [exp], timeout: 1.0)
+
+        XCTAssertFalse(sut.shouldCaptureItem(ClipboardItem.previewText(Self.fakeGithubToken)))
+    }
+
     func testLoweringCapTrimsExistingItems() {
         // Seed with 8 unpinned items (bypassing cap via setHistory).
         SettingsManager.shared.maxHistoryCount = 50

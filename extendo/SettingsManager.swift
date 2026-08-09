@@ -145,6 +145,7 @@ public class SettingsManager: ObservableObject {
     private let popupShortcutKey = "popupShortcut"
     private let maxHistoryCountKey = "maxHistoryCount"
     private let ignoredBundleIdentifiersKey = "ignoredBundleIdentifiers"
+    private let ignoredContentPatternsKey = "ignoredContentPatterns"
     private let isMonitoringEnabledKey = "isMonitoringEnabled"
     private let clipboardCheckIntervalKey = "clipboardCheckInterval"
     private let isCloudSyncEnabledKey = "isCloudSyncEnabled"
@@ -363,6 +364,18 @@ public class SettingsManager: ObservableObject {
         }
     }
 
+    /// Regular expressions checked against `ClipboardItem.searchableText`; a
+    /// match means the copy is skipped entirely, same strictness as
+    /// `neverCaptureSensitive` but user-authored instead of heuristic. Only
+    /// ever mutated through `addIgnoredContentPattern`/`removeIgnoredContentPattern`
+    /// so a pattern that can't compile never lands here.
+    @Published public var ignoredContentPatterns: [String] {
+        didSet {
+            UserDefaults.standard.set(ignoredContentPatterns, forKey: ignoredContentPatternsKey)
+            NotificationCenter.default.post(name: .ignoredPatternsDidChange, object: nil)
+        }
+    }
+
     /// When false, the clipboard manager stops capturing new items. Existing
     /// history (and the menu / popup) still works normally.
     @Published public var isMonitoringEnabled: Bool {
@@ -553,6 +566,7 @@ public class SettingsManager: ObservableObject {
         popupFontSize = SettingsManager.loadPopupFontSize()
         popupIconSize = SettingsManager.loadPopupIconSize()
         ignoredBundleIdentifiers = SettingsManager.loadIgnoredBundleIdentifiers()
+        ignoredContentPatterns = SettingsManager.loadIgnoredContentPatterns()
         isMonitoringEnabled = SettingsManager.loadIsMonitoringEnabled()
         clipboardCheckInterval = SettingsManager.loadClipboardCheckInterval()
         isCloudSyncEnabled = SettingsManager.loadIsCloudSyncEnabled()
@@ -679,6 +693,10 @@ public class SettingsManager: ObservableObject {
         }
         // First run — seed with the well-known password-manager defaults.
         return ClipboardItem.defaultIgnoredBundleIdentifiers
+    }
+
+    private static func loadIgnoredContentPatterns() -> [String] {
+        return UserDefaults.standard.array(forKey: "ignoredContentPatterns") as? [String] ?? []
     }
 
     private static func loadIsMonitoringEnabled() -> Bool {
@@ -823,6 +841,7 @@ public class SettingsManager: ObservableObject {
         popupFontSize = Self.defaultPopupFontSize
         popupIconSize = Self.defaultPopupIconSize
         ignoredBundleIdentifiers = ClipboardItem.defaultIgnoredBundleIdentifiers
+        ignoredContentPatterns = []
         isMonitoringEnabled = true
         clipboardCheckInterval = Self.defaultClipboardCheckInterval
         isCloudSyncEnabled = false
@@ -880,6 +899,24 @@ public class SettingsManager: ObservableObject {
     public func removeIgnoredBundleIdentifier(_ id: String) {
         ignoredBundleIdentifiers.remove(id)
     }
+
+    /// Adds a regex to the ignore list. Trims whitespace, then rejects (and
+    /// leaves the list untouched) if the trimmed pattern is empty, a
+    /// duplicate of one already stored, or fails to compile as
+    /// `NSRegularExpression` — mirroring the defensive pattern used for the
+    /// popup color hex fields: an unparseable value never gets persisted.
+    @discardableResult
+    public func addIgnoredContentPattern(_ pattern: String) -> Bool {
+        let trimmed = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !ignoredContentPatterns.contains(trimmed) else { return false }
+        guard (try? NSRegularExpression(pattern: trimmed)) != nil else { return false }
+        ignoredContentPatterns.append(trimmed)
+        return true
+    }
+
+    public func removeIgnoredContentPattern(_ pattern: String) {
+        ignoredContentPatterns.removeAll { $0 == pattern }
+    }
 }
 
 extension Notification.Name {
@@ -891,4 +928,5 @@ extension Notification.Name {
     public static let pollIntervalDidChange = Notification.Name("pollIntervalDidChange")
     public static let cloudSyncStateDidChange = Notification.Name("cloudSyncStateDidChange")
     public static let menuBarIconDidChange = Notification.Name("menuBarIconDidChange")
+    public static let ignoredPatternsDidChange = Notification.Name("ignoredPatternsDidChange")
 }

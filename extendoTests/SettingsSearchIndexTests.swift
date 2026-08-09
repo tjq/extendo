@@ -36,8 +36,9 @@ final class SettingsSearchIndexTests: XCTestCase {
         // — see task-4-report.md. Raised 34->36 for general.autoPaste /
         // general.plainTextDefault — see task-5-report.md. Raised 36->38 for
         // general.sensitiveLifetime / general.neverCaptureSensitive — see
-        // Tier 2 task-1-report.md.)
-        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 38)
+        // Tier 2 task-1-report.md. Raised 38->39 for blocklist.contentPatterns
+        // — see Tier 2 task-2-report.md.)
+        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 39)
     }
 }
 #endif // os(macOS)

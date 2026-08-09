@@ -93,6 +93,10 @@ enum LocalizedString: String, CaseIterable {
     case addBundleID
     case bundleIDPlaceholder
     case removeBundleID
+    case contentPatternsSection
+    case contentPatternsCaption
+    case contentPatternAddPlaceholder
+    case contentPatternInvalid
 
     // Monitoring + skip-next-copy
     case skipNextCopy
@@ -297,6 +301,10 @@ class LocalizationManager {
                 .ignoredAppsHint: "Clipboard activity from these apps will not be recorded. Password managers are excluded by default.",
                 .addBundleID: "Add",
                 .bundleIDPlaceholder: "Bundle identifier (e.g. com.example.app)",
+                .contentPatternsSection: "Ignored content patterns",
+                .contentPatternsCaption: "Clipboard text matching any of these regular expressions is never recorded.",
+                .contentPatternAddPlaceholder: "Regular expression",
+                .contentPatternInvalid: "Not a valid regular expression",
                 .removeBundleID: "Remove",
                 .skipNextCopy: "Skip Next Copy",
                 .skipNextCopyHint: "The next thing you copy won't be saved to history. Tip: hold Option and click the menu bar icon for the same effect.",

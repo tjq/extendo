@@ -302,6 +302,13 @@ enum SettingsSearchIndex {
             title: { L(.ignoredApps) },
             englishTitle: "Ignored applications",
             keywords: ["blocklist", "exclude", "private", "password manager"]
+        ),
+        SettingsSearchEntry(
+            id: "blocklist.contentPatterns",
+            pane: .blocklist,
+            title: { L(.contentPatternsSection) },
+            englishTitle: "Ignored content patterns",
+            keywords: ["regex", "pattern", "filter", "token", "secret", "exclude", "never record"]
         )
     ]
 }

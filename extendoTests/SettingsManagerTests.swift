@@ -574,4 +574,82 @@ final class SettingsManagerTests: XCTestCase {
         sut.resetToDefaults()
         XCTAssertFalse(sut.pasteAsPlainTextByDefault)
     }
+
+    // MARK: - Ignored content patterns
+
+    func testIgnoredContentPatternsDefaultsToEmpty() {
+        XCTAssertTrue(sut.ignoredContentPatterns.isEmpty)
+    }
+
+    func testAddIgnoredContentPatternAcceptsValidRegex() {
+        let accepted = sut.addIgnoredContentPattern("ghp_[A-Za-z0-9]{20,}")
+
+        XCTAssertTrue(accepted)
+        XCTAssertEqual(sut.ignoredContentPatterns, ["ghp_[A-Za-z0-9]{20,}"])
+    }
+
+    func testAddIgnoredContentPatternPersists() {
+        sut.addIgnoredContentPattern("ghp_[A-Za-z0-9]{20,}")
+
+        let stored = UserDefaults.standard.array(forKey: "ignoredContentPatterns") as? [String]
+        XCTAssertEqual(stored, ["ghp_[A-Za-z0-9]{20,}"])
+    }
+
+    func testAddIgnoredContentPatternTrimsWhitespace() {
+        let accepted = sut.addIgnoredContentPattern("  secret  ")
+
+        XCTAssertTrue(accepted)
+        XCTAssertEqual(sut.ignoredContentPatterns, ["secret"])
+    }
+
+    /// The defensive contract this whole feature hangs on: an unparseable
+    /// regex must never be written to disk, or every later capture would
+    /// crash (or silently no-op) trying to compile it.
+    func testAddIgnoredContentPatternRejectsInvalidRegex() {
+        let accepted = sut.addIgnoredContentPattern("[")
+
+        XCTAssertFalse(accepted)
+        XCTAssertTrue(sut.ignoredContentPatterns.isEmpty)
+        XCTAssertEqual(UserDefaults.standard.array(forKey: "ignoredContentPatterns") as? [String], [])
+    }
+
+    func testAddIgnoredContentPatternRejectsEmpty() {
+        XCTAssertFalse(sut.addIgnoredContentPattern(""))
+        XCTAssertFalse(sut.addIgnoredContentPattern("   "))
+        XCTAssertTrue(sut.ignoredContentPatterns.isEmpty)
+    }
+
+    func testAddIgnoredContentPatternRejectsDuplicate() {
+        XCTAssertTrue(sut.addIgnoredContentPattern("secret"))
+        XCTAssertFalse(sut.addIgnoredContentPattern("secret"))
+        XCTAssertEqual(sut.ignoredContentPatterns, ["secret"])
+    }
+
+    func testRemoveIgnoredContentPattern() {
+        sut.addIgnoredContentPattern("secret")
+        sut.removeIgnoredContentPattern("secret")
+
+        XCTAssertTrue(sut.ignoredContentPatterns.isEmpty)
+        XCTAssertEqual(UserDefaults.standard.array(forKey: "ignoredContentPatterns") as? [String], [])
+    }
+
+    func testRemoveIgnoredContentPatternOfUnknownPatternIsNoOp() {
+        sut.addIgnoredContentPattern("secret")
+        sut.removeIgnoredContentPattern("other")
+
+        XCTAssertEqual(sut.ignoredContentPatterns, ["secret"])
+    }
+
+    func testResetRestoresEmptyIgnoredContentPatterns() {
+        sut.addIgnoredContentPattern("secret")
+        sut.resetToDefaults()
+
+        XCTAssertTrue(sut.ignoredContentPatterns.isEmpty)
+    }
+
+    func testAddIgnoredContentPatternPostsNotification() {
+        let exp = expectation(forNotification: .ignoredPatternsDidChange, object: nil)
+        sut.addIgnoredContentPattern("secret")
+        wait(for: [exp], timeout: 1.0)
+    }
 }

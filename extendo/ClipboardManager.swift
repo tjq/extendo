@@ -30,6 +30,12 @@ class ClipboardManager {
     /// is configured; invalidated in `deinit`.
     private var sensitivePruneTimer: Timer?
 
+    /// Compiled form of `settings.ignoredContentPatterns`, rebuilt at init and
+    /// whenever `.ignoredPatternsDidChange` fires so `shouldCaptureItem`
+    /// never has to pay `NSRegularExpression` compile cost on the hot path
+    /// (`checkForChanges` polls on a timer).
+    private var ignoredPatternRegexes: [NSRegularExpression] = []
+
     /// Set to true to skip ingesting the *next* pasteboard change. Used by the
     /// "Skip next copy" status-bar shortcut so users can copy a one-off
     /// password or token without it being recorded.
@@ -70,6 +76,7 @@ class ClipboardManager {
         self.lastChangeCount = NSPasteboard.general.changeCount
 
         loadFromDisk()
+        rebuildIgnoredPatternCache()
         startMonitoring()
 
         capChangeObserver = NotificationCenter.default.addObserver(
@@ -112,6 +119,14 @@ class ClipboardManager {
             self?.handleSensitiveLifetimeChanged()
         }
 
+        ignoredPatternsObserver = NotificationCenter.default.addObserver(
+            forName: .ignoredPatternsDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.rebuildIgnoredPatternCache()
+        }
+
         startWatchingStorageDirectory()
 
         // Retire anything that expired while the app was closed.
@@ -125,6 +140,7 @@ class ClipboardManager {
     private var pollIntervalObserver: NSObjectProtocol?
     private var retentionObserver: NSObjectProtocol?
     private var sensitiveLifetimeObserver: NSObjectProtocol?
+    private var ignoredPatternsObserver: NSObjectProtocol?
 
     deinit {
         stopMonitoring()
@@ -137,6 +153,7 @@ class ClipboardManager {
             pollIntervalObserver,
             retentionObserver,
             sensitiveLifetimeObserver,
+            ignoredPatternsObserver,
         ]
         for observer in observers.compactMap({ $0 }) {
             NotificationCenter.default.removeObserver(observer)
@@ -162,6 +179,13 @@ class ClipboardManager {
         pruneExpiredSensitive()
         // The timer only runs while there's a window to enforce.
         startSensitivePruneTimer()
+    }
+
+    /// Recompiles `ignoredPatternRegexes` from `settings.ignoredContentPatterns`.
+    /// Patterns are validated at write time in `SettingsManager.addIgnoredContentPattern`,
+    /// so `try?` here is just defense in depth, not the real gate.
+    private func rebuildIgnoredPatternCache() {
+        ignoredPatternRegexes = settings.ignoredContentPatterns.compactMap { try? NSRegularExpression(pattern: $0) }
     }
 
     private func handleMonitoringStateChanged() {
@@ -296,9 +320,29 @@ class ClipboardManager {
     ///
     /// Note this drops the item entirely rather than expiring it later — it's
     /// the stricter sibling of `sensitiveItemLifetime`, which records first.
+    ///
+    /// The user-authored pattern check runs first and unconditionally
+    /// (independent of `neverCaptureSensitive`): unlike `looksSensitive`,
+    /// which is deliberately gated to `.text`/`.richText` because a `.file`
+    /// item's `searchableText` is just its filename, pattern matching runs
+    /// against `searchableText` for every kind. That's intentional here — a
+    /// user who writes a pattern to ignore files by name (say, a scanner's
+    /// export-name convention) is asking for exactly that.
     func shouldCaptureItem(_ item: ClipboardItem) -> Bool {
+        if Self.matchesIgnoredPattern(item.searchableText, patterns: ignoredPatternRegexes) {
+            return false
+        }
         guard settings.neverCaptureSensitive else { return true }
         return !looksSensitive(item)
+    }
+
+    /// Whether `text` matches any of `patterns`, checked over its full range.
+    /// Extracted as a static, pure function so pattern logic is directly
+    /// testable without spinning up a `ClipboardManager`.
+    static func matchesIgnoredPattern(_ text: String, patterns: [NSRegularExpression]) -> Bool {
+        guard !patterns.isEmpty else { return false }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return patterns.contains { $0.firstMatch(in: text, range: range) != nil }
     }
 
     /// Whether the content-sensitivity classifier considers this item a secret.
