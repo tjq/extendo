@@ -444,7 +444,7 @@ private struct GeneralPane: View {
             }
             .onChange(of: highlight.scrollTarget) { _, target in
                 guard let target else { return }
-                withAnimation { proxy.scrollTo(target, anchor: .center) }
+                scrollToSearchHit(proxy, target, unanimated: highlight.scrollsWithoutAnimation)
                 highlight.scrollTarget = nil
             }
             .onAppear {
@@ -453,7 +453,7 @@ private struct GeneralPane: View {
                 // which case scrollTarget was set before this pane existed.
                 if let target = highlight.scrollTarget {
                     DispatchQueue.main.async {
-                        withAnimation { proxy.scrollTo(target, anchor: .center) }
+                        scrollToSearchHit(proxy, target, unanimated: highlight.scrollsWithoutAnimation)
                         highlight.scrollTarget = nil
                     }
                 }
@@ -696,7 +696,7 @@ struct AppearancePane: View {
             .formStyle(.grouped)
             .onChange(of: highlight.scrollTarget) { _, target in
                 guard let target else { return }
-                withAnimation { proxy.scrollTo(target, anchor: .center) }
+                scrollToSearchHit(proxy, target, unanimated: highlight.scrollsWithoutAnimation)
                 highlight.scrollTarget = nil
             }
             .onAppear {
@@ -704,7 +704,7 @@ struct AppearancePane: View {
                 // which case scrollTarget was set before this pane existed.
                 if let target = highlight.scrollTarget {
                     DispatchQueue.main.async {
-                        withAnimation { proxy.scrollTo(target, anchor: .center) }
+                        scrollToSearchHit(proxy, target, unanimated: highlight.scrollsWithoutAnimation)
                         highlight.scrollTarget = nil
                     }
                 }
@@ -932,7 +932,7 @@ private struct SyncPane: View {
             .onReceive(refreshTimer) { _ in refreshStatus() }
             .onChange(of: highlight.scrollTarget) { _, target in
                 guard let target else { return }
-                withAnimation { proxy.scrollTo(target, anchor: .center) }
+                scrollToSearchHit(proxy, target, unanimated: highlight.scrollsWithoutAnimation)
                 highlight.scrollTarget = nil
             }
             .onAppear {
@@ -941,7 +941,7 @@ private struct SyncPane: View {
                 // which case scrollTarget was set before this pane existed.
                 if let target = highlight.scrollTarget {
                     DispatchQueue.main.async {
-                        withAnimation { proxy.scrollTo(target, anchor: .center) }
+                        scrollToSearchHit(proxy, target, unanimated: highlight.scrollsWithoutAnimation)
                         highlight.scrollTarget = nil
                     }
                 }
@@ -1199,7 +1199,7 @@ private struct BlocklistPane: View {
             .formStyle(.grouped)
             .onChange(of: highlight.scrollTarget) { _, target in
                 guard let target else { return }
-                withAnimation { proxy.scrollTo(target, anchor: .center) }
+                scrollToSearchHit(proxy, target, unanimated: highlight.scrollsWithoutAnimation)
                 highlight.scrollTarget = nil
             }
             .onAppear {
@@ -1207,7 +1207,7 @@ private struct BlocklistPane: View {
                 // which case scrollTarget was set before this pane existed.
                 if let target = highlight.scrollTarget {
                     DispatchQueue.main.async {
-                        withAnimation { proxy.scrollTo(target, anchor: .center) }
+                        scrollToSearchHit(proxy, target, unanimated: highlight.scrollsWithoutAnimation)
                         highlight.scrollTarget = nil
                     }
                 }
@@ -1382,11 +1382,39 @@ extension View {
     }
 }
 
+/// Scrolls a pane to a chosen search hit. Animated for the user; instant when
+/// the caller opts out.
+///
+/// The opt-out exists only for `SettingsSearchRenderSmokeTests`, which drives
+/// this from an offscreen `NSWindow`. SwiftUI's animation clock is display
+/// driven, so on a machine whose display has slept (long headless CI/automation
+/// sessions) the animation never advances a single frame — the scroll is not
+/// slow, it is frozen at its starting offset indefinitely, and no amount of
+/// waiting brings the target row above the fold. Committing the scroll
+/// unanimated lets that test assert the scroll *happened* without depending on
+/// the host's display state. Never set outside tests.
+@MainActor
+private func scrollToSearchHit(
+    _ proxy: ScrollViewProxy,
+    _ target: String,
+    unanimated: Bool
+) {
+    if unanimated {
+        proxy.scrollTo(target, anchor: .center)
+    } else {
+        withAnimation { proxy.scrollTo(target, anchor: .center) }
+    }
+}
+
 /// Shared between the search results list and the panes: which row to
 /// scroll to and flash after a search hit is chosen.
 final class SettingsHighlightState: ObservableObject {
     @Published var highlightedID: String?
     @Published var scrollTarget: String?
+
+    /// Test-only: commit search-hit scrolls without animation. See
+    /// `scrollToSearchHit(_:_:unanimated:)` for why the smoke tests need it.
+    var scrollsWithoutAnimation = false
 
     func flash(_ id: String) {
         scrollTarget = id

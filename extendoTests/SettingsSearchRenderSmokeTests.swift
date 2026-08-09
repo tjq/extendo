@@ -50,8 +50,17 @@ final class SettingsSearchRenderSmokeTests: XCTestCase {
     /// removed from the pane, the visible pixels would be unchanged by the
     /// flash and the comparison below fails. A baseline is captured twice
     /// first, so a difference can't be blamed on render nondeterminism.
+    ///
+    /// The scroll is committed unanimated (`scrollsWithoutAnimation`) because
+    /// SwiftUI's animation clock is display driven: with the host's display
+    /// asleep, an animated scroll in an offscreen window never advances a
+    /// single frame and stays pinned at offset 0 forever, so *every* wait —
+    /// fixed or polled — times out. Opting out of the animation asserts the
+    /// same property (the form scrolled to a row that was below the fold)
+    /// independently of whether this machine has a live display.
     func testScrollToBringsAnOffscreenRowIntoView() throws {
         let highlight = SettingsHighlightState()
+        highlight.scrollsWithoutAnimation = true
         let hosting = NSHostingView(
             rootView: AppearancePane().environmentObject(highlight)
         )
@@ -76,11 +85,10 @@ final class SettingsSearchRenderSmokeTests: XCTestCase {
         )
 
         highlight.flash("appearance.iconSize")
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.2))
-        let scrolled = try snapshot(of: hosting)
+        let scrolled = try snapshot(of: hosting, waitingToDifferFrom: unscrolled)
 
-        XCTAssertNotEqual(
-            scrolled, unscrolled,
+        XCTAssertNotNil(
+            scrolled,
             """
             Flashing the form's last row changed nothing on screen: the row is \
             below the fold, so scrollTo appears to be a no-op on this grouped \
@@ -90,8 +98,28 @@ final class SettingsSearchRenderSmokeTests: XCTestCase {
         XCTAssertNil(highlight.scrollTarget, "pane never handled the scroll target")
 
         let url = Self.outputDir.appendingPathComponent("settings-search-scrolled.png")
-        try scrolled.write(to: url)
+        try (scrolled ?? unscrolled).write(to: url)
         print("SMOKE PNG: \(url.path)")
+    }
+
+    /// Re-snapshots until the payload differs from `baseline`, returning nil if
+    /// it never does. Replaces a fixed sleep: how long SwiftUI takes to lay the
+    /// pane out and commit the scroll varies with machine load, so a wait long
+    /// enough to be safe on a busy host wastes that time on every green run.
+    /// Polling makes a slow commit cost time instead of a failure, and only the
+    /// genuine no-op case pays the full timeout.
+    private func snapshot(
+        of hosting: NSHostingView<some View>,
+        waitingToDifferFrom baseline: Data,
+        timeout: TimeInterval = 8
+    ) throws -> Data? {
+        let deadline = Date(timeIntervalSinceNow: timeout)
+        repeat {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.25))
+            let latest = try snapshot(of: hosting)
+            if latest != baseline { return latest }
+        } while Date() < deadline
+        return nil
     }
 
     private func render<V: View>(view: V, size: NSSize, filename: String) throws -> URL {
