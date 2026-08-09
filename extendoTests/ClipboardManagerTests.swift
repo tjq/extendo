@@ -638,12 +638,15 @@ final class ClipboardManagerTests: XCTestCase {
         XCTAssertFalse(ClipboardManager.matchesIgnoredPattern(Self.fakeGithubToken, patterns: []))
     }
 
-    // MARK: - Bounded-input mitigation (matching only scans a prefix)
+    // MARK: - Bounded-input mitigation (matching only scans a UTF-16 prefix)
 
     /// Proves the cap is real: a match placed entirely past the
     /// `maxPatternMatchLength` boundary must NOT be found. Without this, a
     /// regression that widened or dropped the cap would pass every other
-    /// matcher test (they all match near the start of the string).
+    /// matcher test (they all match near the start of the string). Padding
+    /// is plain ASCII, so its `Character` count and UTF-16 count coincide —
+    /// this test doesn't distinguish the two units; that's what the
+    /// zalgo test below is for.
     func testMatchesIgnoredPatternDoesNotMatchContentBeyondTheBoundary() throws {
         let regex = try XCTUnwrap(try? NSRegularExpression(pattern: Self.ignoredPatternGithubToken))
         let padding = String(repeating: "x", count: ClipboardManager.maxPatternMatchLength + 10)
@@ -661,6 +664,39 @@ final class ClipboardManagerTests: XCTestCase {
         let text = Self.fakeGithubToken + padding
 
         XCTAssertTrue(ClipboardManager.matchesIgnoredPattern(text, patterns: [regex]))
+    }
+
+    /// The regression this cap exists to close: a `Character`-count cap
+    /// (the previous implementation, `String.prefix(4096)`) is no cap at
+    /// all against "zalgo" text — a base character followed by hundreds of
+    /// combining marks collapses into a *single* `Character` however many
+    /// UTF-16 units it contains, so 100 such clusters is only 100
+    /// `Character`s (nowhere near the old 4096-`Character` limit) while
+    /// still exceeding 4096 *UTF-16* units by a wide margin. Clipboard text
+    /// is webpage-controllable, so this is a realistic shape, not a
+    /// contrived one. The matchable token sits well past the 4096th UTF-16
+    /// unit, so a correct (UTF-16-bounded) implementation must not find it
+    /// — and must return promptly, since bounding the `NSRange` up front
+    /// means neither the match nor the length check ever walks a grapheme
+    /// boundary.
+    func testMatchesIgnoredPatternDoesNotMatchTokenPastZalgoTextExceedingTheUTF16Boundary() throws {
+        let regex = try XCTUnwrap(try? NSRegularExpression(pattern: Self.ignoredPatternGithubToken))
+        let combiningAcuteAccent = "\u{0301}"
+        let marksPerCluster = 300
+        let cluster = "a" + String(repeating: combiningAcuteAccent, count: marksPerCluster)
+        let clusterCount = 100
+        let zalgoText = String(repeating: cluster, count: clusterCount)
+
+        // Anti-vacuous guards: the `Character` count stays tiny (proving the
+        // old cap would have let this straight through) while the UTF-16
+        // count blows well past the boundary (proving there's real content
+        // there for a correct cap to exclude).
+        XCTAssertEqual(zalgoText.count, clusterCount)
+        XCTAssertGreaterThan(zalgoText.utf16.count, ClipboardManager.maxPatternMatchLength)
+
+        let text = zalgoText + Self.fakeGithubToken
+
+        XCTAssertFalse(ClipboardManager.matchesIgnoredPattern(text, patterns: [regex]))
     }
 
     func testShouldCaptureItemRejectsTextMatchingAnIgnoredPattern() {

@@ -336,38 +336,53 @@ class ClipboardManager {
         return !looksSensitive(item)
     }
 
-    /// How much of `searchableText` a pattern match evaluates, in characters.
+    /// How much of `searchableText` a pattern match evaluates, in UTF-16 code
+    /// units — the same unit `NSRange`/`NSRegularExpression` use natively.
     /// `NSRegularExpression` has no evaluation timeout, so this is a
     /// bounded-input mitigation rather than a real one: a copy can be up to
     /// `maxItemBytes` (50MB by default), and `firstMatch` runs on the main
     /// thread inside `checkForChanges`'s poll — an unbounded scan over that
     /// much text would hang the UI, including the Settings window someone
-    /// would need to open to remove the offending pattern. A prefix, not a
-    /// sample from elsewhere in the text, by design: the things these
-    /// patterns exist to catch — tokens, API keys, URLs, filenames — appear
-    /// at the start of `searchableText`, so matching is a prefix scan on
-    /// purpose, not an approximation of a full scan.
+    /// would need to open to remove the offending pattern.
+    ///
+    /// Deliberately a UTF-16 bound, not a `Character` (grapheme cluster)
+    /// count: extended grapheme clusters have no size limit — a base
+    /// character followed by hundreds of combining marks (`"a" + "\u{0301}"
+    /// * 500`, i.e. "zalgo" text) or a long ZWJ sequence is a *single*
+    /// `Character` no matter how many UTF-16 units it contains. Clipboard
+    /// text is webpage-controllable, so packing most of a 50MB paste into a
+    /// few thousand `Character`s is a realistic input shape, not a
+    /// theoretical one — a `Character`-count cap (`String.prefix(_:)`)
+    /// wouldn't bound the scan at all in that case, and computing the
+    /// prefix would itself walk every oversized cluster's grapheme boundary
+    /// unboundedly to find where to cut. `matchesIgnoredPattern` avoids that
+    /// walk entirely by bounding the `NSRange` passed to `firstMatch`
+    /// instead of slicing the `String` first — an `NSString` bridge is O(1)
+    /// (it doesn't copy or re-encode) and `.length` is UTF-16 count, no
+    /// grapheme-boundary computation involved.
     static let maxPatternMatchLength = 4096
 
     /// Whether `text` matches any of `patterns`, checked over the first
-    /// `maxPatternMatchLength` characters. Extracted as a static, pure
-    /// function so pattern logic is directly testable without spinning up a
-    /// `ClipboardManager`.
+    /// `maxPatternMatchLength` UTF-16 code units. Extracted as a static,
+    /// pure function so pattern logic is directly testable without spinning
+    /// up a `ClipboardManager`.
     ///
-    /// Residual risk, accepted rather than solved: capping the input bounds
-    /// the *amount* of text scanned, not the *cost* of scanning it — a
-    /// deliberately catastrophic pattern (`^(a+)+$` against a long non-match)
-    /// can still burn CPU against the 4KB prefix. These patterns are the
-    /// user's own local configuration, not attacker-supplied, so that
-    /// residual cost is accepted rather than engineered away (which would
-    /// mean either banning backtracking regex features or running matches
-    /// off the main thread with a hard timeout — both bigger changes than
-    /// this feature warrants).
+    /// Residual risk, accepted rather than solved: bounding the input
+    /// bounds the *amount* of text scanned, not the *cost* of scanning it —
+    /// a deliberately catastrophic pattern (`^(a+)+$` against a long
+    /// non-match) can still burn CPU against the 4096-unit window. These
+    /// patterns are the user's own local configuration, not
+    /// attacker-supplied, so that residual cost is accepted rather than
+    /// engineered away (which would mean either banning backtracking regex
+    /// features or running matches off the main thread with a hard timeout
+    /// — both bigger changes than this feature warrants). A split surrogate
+    /// pair exactly at the boundary is harmless: it just can't itself be
+    /// part of a match, same as anything else past the cut.
     static func matchesIgnoredPattern(_ text: String, patterns: [NSRegularExpression]) -> Bool {
         guard !patterns.isEmpty else { return false }
-        let scanned = String(text.prefix(maxPatternMatchLength))
-        let range = NSRange(scanned.startIndex..<scanned.endIndex, in: scanned)
-        return patterns.contains { $0.firstMatch(in: scanned, range: range) != nil }
+        let ns = text as NSString
+        let range = NSRange(location: 0, length: min(ns.length, maxPatternMatchLength))
+        return patterns.contains { $0.firstMatch(in: text, options: [], range: range) != nil }
     }
 
     /// Whether the content-sensitivity classifier considers this item a secret.
