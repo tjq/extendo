@@ -130,158 +130,184 @@ private struct SidebarRow: View {
 
 private struct GeneralPane: View {
     @ObservedObject private var settingsManager = SettingsManager.shared
+    @EnvironmentObject private var highlight: SettingsHighlightState
     @State private var isRecordingPopup: Bool = false
     @State private var localMonitor: Any? = nil
 
     var body: some View {
-        Form {
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle(isOn: Binding(
-                        get: { settingsManager.isMonitoringEnabled },
-                        set: { settingsManager.isMonitoringEnabled = $0 }
-                    )) {
-                        Text(L(.monitoringLabel))
-                    }
-                    Text(L(.monitoringHint))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-            }
-
-            Section(L(.keyboardShortcuts)) {
-                VStack(alignment: .leading, spacing: 4) {
-                    PopupShortcutRow(
-                        shortcut: settingsManager.popupShortcut,
-                        isRecording: isRecordingPopup,
-                        onStartRecording: { startRecordingPopup() },
-                        onStopRecording: { stopRecording() },
-                        onClear: { settingsManager.clearPopupShortcut() }
-                    )
-                    if isRecordingPopup {
-                        Text(L(.pressAnyKey))
-                            .foregroundColor(.orange)
+        ScrollViewReader { proxy in
+            Form {
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(isOn: Binding(
+                            get: { settingsManager.isMonitoringEnabled },
+                            set: { settingsManager.isMonitoringEnabled = $0 }
+                        )) {
+                            Text(L(.monitoringLabel))
+                        }
+                        Text(L(.monitoringHint))
                             .font(.caption)
+                            .foregroundColor(.secondary)
                     }
+                    .settingsSearchAnchor("general.monitoring")
                 }
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(L(.pasteSlotsLabel))
-                            .frame(width: 100, alignment: .leading)
+                Section(L(.keyboardShortcuts)) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        PopupShortcutRow(
+                            shortcut: settingsManager.popupShortcut,
+                            isRecording: isRecordingPopup,
+                            onStartRecording: { startRecordingPopup() },
+                            onStopRecording: { stopRecording() },
+                            onClear: { settingsManager.clearPopupShortcut() }
+                        )
+                        if isRecordingPopup {
+                            Text(L(.pressAnyKey))
+                                .foregroundColor(.orange)
+                                .font(.caption)
+                        }
+                    }
+                    .settingsSearchAnchor("general.popupShortcut")
+
+                    VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text("⌘⌥")
-                                .foregroundColor(.secondary)
-                            Text("1–0")
-                                .fontWeight(.medium)
+                            Text(L(.pasteSlotsLabel))
+                                .frame(width: 100, alignment: .leading)
+                            HStack {
+                                Text("⌘⌥")
+                                    .foregroundColor(.secondary)
+                                Text("1–0")
+                                    .fontWeight(.medium)
+                            }
+                            .frame(minWidth: 120)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Color.secondary.opacity(0.1))
+                            .cornerRadius(6)
+                            Spacer()
                         }
-                        .frame(minWidth: 120)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Color.secondary.opacity(0.1))
-                        .cornerRadius(6)
-                        Spacer()
+                        Text(L(.pasteSlotsHint))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
                     }
-                    Text(L(.pasteSlotsHint))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                    .settingsSearchAnchor("general.numberShortcuts")
+                }
+
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Picker(L(.popupPositionLabel), selection: Binding(
+                            get: { settingsManager.popupScreenPosition },
+                            set: { settingsManager.popupScreenPosition = $0 }
+                        )) {
+                            ForEach(PopupScreenPosition.allCases, id: \.self) { position in
+                                Text(position.localizedTitle).tag(position)
+                            }
+                        }
+                        Text(L(.popupPositionHint))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .settingsSearchAnchor("general.popupPosition")
+                }
+
+                Section(L(.historySettings)) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(L(.maxHistoryCount))
+                            Spacer()
+                            Stepper(
+                                value: Binding(
+                                    get: { settingsManager.maxHistoryCount },
+                                    set: { settingsManager.maxHistoryCount = $0 }
+                                ),
+                                in: SettingsManager.minHistoryCount...SettingsManager.maxAllowedHistoryCount,
+                                step: 10
+                            ) {
+                                Text("\(settingsManager.maxHistoryCount)")
+                                    .font(.system(.body, design: .monospaced))
+                                    .frame(minWidth: 50, alignment: .trailing)
+                            }
+                        }
+                        Text(L(.maxHistoryCountHint))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .settingsSearchAnchor("general.maxHistory")
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(L(.popupPageSize))
+                            Spacer()
+                            Stepper(
+                                value: Binding(
+                                    get: { settingsManager.popupPageSize },
+                                    set: { settingsManager.popupPageSize = $0 }
+                                ),
+                                in: SettingsManager.minPopupPageSize...SettingsManager.maxPopupPageSize,
+                                step: 1
+                            ) {
+                                Text("\(settingsManager.popupPageSize)")
+                                    .font(.system(.body, design: .monospaced))
+                                    .frame(minWidth: 50, alignment: .trailing)
+                            }
+                        }
+                        Text(L(.popupPageSizeHint))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .settingsSearchAnchor("general.pageSize")
+                }
+
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(L(.pollIntervalLabel))
+                            Spacer()
+                            Stepper(
+                                value: Binding(
+                                    get: { settingsManager.clipboardCheckInterval },
+                                    set: { settingsManager.clipboardCheckInterval = $0 }
+                                ),
+                                in: SettingsManager.minClipboardCheckInterval...SettingsManager.maxClipboardCheckInterval,
+                                step: 0.1
+                            ) {
+                                Text(String(format: "%.1fs", settingsManager.clipboardCheckInterval))
+                                    .font(.system(.body, design: .monospaced))
+                                    .frame(minWidth: 50, alignment: .trailing)
+                            }
+                        }
+                        Text(L(.pollIntervalHint))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .settingsSearchAnchor("general.checkInterval")
+                }
+
+                Section {
+                    Button(L(.resetToDefaults)) {
+                        settingsManager.resetToDefaults()
+                    }
+                    .settingsSearchAnchor("general.resetDefaults")
                 }
             }
-
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Picker(L(.popupPositionLabel), selection: Binding(
-                        get: { settingsManager.popupScreenPosition },
-                        set: { settingsManager.popupScreenPosition = $0 }
-                    )) {
-                        ForEach(PopupScreenPosition.allCases, id: \.self) { position in
-                            Text(position.localizedTitle).tag(position)
-                        }
-                    }
-                    Text(L(.popupPositionHint))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
+            .formStyle(.grouped)
+            .onDisappear { stopRecording() }
+            .onChange(of: highlight.scrollTarget) { _, target in
+                guard let target else { return }
+                withAnimation { proxy.scrollTo(target, anchor: .center) }
+                highlight.scrollTarget = nil
             }
-
-            Section(L(.historySettings)) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(L(.maxHistoryCount))
-                        Spacer()
-                        Stepper(
-                            value: Binding(
-                                get: { settingsManager.maxHistoryCount },
-                                set: { settingsManager.maxHistoryCount = $0 }
-                            ),
-                            in: SettingsManager.minHistoryCount...SettingsManager.maxAllowedHistoryCount,
-                            step: 10
-                        ) {
-                            Text("\(settingsManager.maxHistoryCount)")
-                                .font(.system(.body, design: .monospaced))
-                                .frame(minWidth: 50, alignment: .trailing)
-                        }
+            .onAppear {
+                // The pane may have just been switched to by a search hit, in
+                // which case scrollTarget was set before this pane existed.
+                if let target = highlight.scrollTarget {
+                    DispatchQueue.main.async {
+                        withAnimation { proxy.scrollTo(target, anchor: .center) }
+                        highlight.scrollTarget = nil
                     }
-                    Text(L(.maxHistoryCountHint))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(L(.popupPageSize))
-                        Spacer()
-                        Stepper(
-                            value: Binding(
-                                get: { settingsManager.popupPageSize },
-                                set: { settingsManager.popupPageSize = $0 }
-                            ),
-                            in: SettingsManager.minPopupPageSize...SettingsManager.maxPopupPageSize,
-                            step: 1
-                        ) {
-                            Text("\(settingsManager.popupPageSize)")
-                                .font(.system(.body, design: .monospaced))
-                                .frame(minWidth: 50, alignment: .trailing)
-                        }
-                    }
-                    Text(L(.popupPageSizeHint))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-            }
-
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(L(.pollIntervalLabel))
-                        Spacer()
-                        Stepper(
-                            value: Binding(
-                                get: { settingsManager.clipboardCheckInterval },
-                                set: { settingsManager.clipboardCheckInterval = $0 }
-                            ),
-                            in: SettingsManager.minClipboardCheckInterval...SettingsManager.maxClipboardCheckInterval,
-                            step: 0.1
-                        ) {
-                            Text(String(format: "%.1fs", settingsManager.clipboardCheckInterval))
-                                .font(.system(.body, design: .monospaced))
-                                .frame(minWidth: 50, alignment: .trailing)
-                        }
-                    }
-                    Text(L(.pollIntervalHint))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-            }
-
-            Section {
-                Button(L(.resetToDefaults)) {
-                    settingsManager.resetToDefaults()
                 }
             }
         }
-        .formStyle(.grouped)
-        .onDisappear { stopRecording() }
     }
 
     private func startRecordingPopup() {
@@ -312,6 +338,7 @@ private struct GeneralPane: View {
 // Internal (not private) so the render smoke tests can snapshot the pane.
 struct AppearancePane: View {
     @ObservedObject private var settingsManager = SettingsManager.shared
+    @EnvironmentObject private var highlight: SettingsHighlightState
     @Environment(\.colorScheme) private var colorScheme
 
     private var theme: PopupTheme { .current() }
@@ -363,114 +390,141 @@ struct AppearancePane: View {
     }
 
     var body: some View {
-        Form {
-            Section(L(.appearancePreview)) {
-                AppearancePreview(theme: theme)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 8)
-            }
+        ScrollViewReader { proxy in
+            Form {
+                Section(L(.appearancePreview)) {
+                    AppearancePreview(theme: theme)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 8)
+                        .settingsSearchAnchor("appearance.preview")
+                }
 
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Picker(L(.appearancePopupStyle), selection: Binding(
-                        get: { settingsManager.popupThemePreset },
-                        set: { settingsManager.popupThemePreset = $0 }
-                    )) {
-                        ForEach(PopupThemePreset.allCases, id: \.self) { preset in
-                            Text(preset.localizedTitle).tag(preset)
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Picker(L(.appearancePopupStyle), selection: Binding(
+                            get: { settingsManager.popupThemePreset },
+                            set: { settingsManager.popupThemePreset = $0 }
+                        )) {
+                            ForEach(PopupThemePreset.allCases, id: \.self) { preset in
+                                Text(preset.localizedTitle).tag(preset)
+                            }
+                        }
+                        Text(L(.appearancePopupStyleHint))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        if settingsManager.popupThemePreset == .liquidGlass {
+                            Text(L(.appearanceLiquidGlassNote))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
                         }
                     }
-                    Text(L(.appearancePopupStyleHint))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    if settingsManager.popupThemePreset == .liquidGlass {
-                        Text(L(.appearanceLiquidGlassNote))
+                    .settingsSearchAnchor("appearance.theme")
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .top, spacing: 0) {
+                            colorColumn(
+                                label: L(.appearanceCustomColor),
+                                binding: customColorBinding,
+                                supportsOpacity: false,
+                                isOverridden: false,
+                                onReset: {}
+                            )
+                            .settingsSearchAnchor("appearance.customColor")
+                            colorColumn(
+                                label: L(.appearanceHighlightColor),
+                                binding: highlightColorBinding,
+                                supportsOpacity: true,
+                                isOverridden: settingsManager.popupHighlightColorHex != nil,
+                                onReset: { settingsManager.popupHighlightColorHex = nil }
+                            )
+                            .settingsSearchAnchor("appearance.highlightColor")
+                            colorColumn(
+                                label: L(.appearanceTextColor),
+                                binding: textColorBinding,
+                                supportsOpacity: false,
+                                isOverridden: settingsManager.popupTextColorHex != nil,
+                                showsWarning: textOverrideHasLowContrast,
+                                onReset: { settingsManager.popupTextColorHex = nil }
+                            )
+                            .settingsSearchAnchor("appearance.textColor")
+                        }
+                        if textOverrideHasLowContrast {
+                            Label(L(.appearanceLowContrastWarning), systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundColor(.orange)
+                        }
+                    }
+
+                    Toggle(L(.appearanceRoundedCorners), isOn: Binding(
+                        get: { settingsManager.popupRoundedCorners },
+                        set: { settingsManager.popupRoundedCorners = $0 }
+                    ))
+                    .settingsSearchAnchor("appearance.corners")
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(L(.appearanceShowRichText), isOn: Binding(
+                            get: { settingsManager.popupShowsRichText },
+                            set: { settingsManager.popupShowsRichText = $0 }
+                        ))
+                        Text(L(.appearanceShowRichTextHint))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .settingsSearchAnchor("appearance.richText")
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(L(.appearanceShowSourceIcons), isOn: Binding(
+                            get: { settingsManager.popupShowsSourceIcons },
+                            set: { settingsManager.popupShowsSourceIcons = $0 }
+                        ))
+                        Text(L(.appearanceShowSourceIconsHint))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .settingsSearchAnchor("appearance.sourceIcons")
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        sizeStepper(
+                            label: L(.appearanceTextSize),
+                            value: Binding(
+                                get: { settingsManager.popupFontSize },
+                                set: { settingsManager.popupFontSize = $0 }
+                            ),
+                            range: SettingsManager.minPopupFontSize...SettingsManager.maxPopupFontSize
+                        )
+                        .settingsSearchAnchor("appearance.fontSize")
+                        sizeStepper(
+                            label: L(.appearanceIconSize),
+                            value: Binding(
+                                get: { settingsManager.popupIconSize },
+                                set: { settingsManager.popupIconSize = $0 }
+                            ),
+                            range: SettingsManager.minPopupIconSize...SettingsManager.maxPopupIconSize
+                        )
+                        .settingsSearchAnchor("appearance.iconSize")
+                        Text(L(.appearanceSizesHint))
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
                 }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .top, spacing: 0) {
-                        colorColumn(
-                            label: L(.appearanceCustomColor),
-                            binding: customColorBinding,
-                            supportsOpacity: false,
-                            isOverridden: false,
-                            onReset: {}
-                        )
-                        colorColumn(
-                            label: L(.appearanceHighlightColor),
-                            binding: highlightColorBinding,
-                            supportsOpacity: true,
-                            isOverridden: settingsManager.popupHighlightColorHex != nil,
-                            onReset: { settingsManager.popupHighlightColorHex = nil }
-                        )
-                        colorColumn(
-                            label: L(.appearanceTextColor),
-                            binding: textColorBinding,
-                            supportsOpacity: false,
-                            isOverridden: settingsManager.popupTextColorHex != nil,
-                            showsWarning: textOverrideHasLowContrast,
-                            onReset: { settingsManager.popupTextColorHex = nil }
-                        )
+            }
+            .formStyle(.grouped)
+            .onChange(of: highlight.scrollTarget) { _, target in
+                guard let target else { return }
+                withAnimation { proxy.scrollTo(target, anchor: .center) }
+                highlight.scrollTarget = nil
+            }
+            .onAppear {
+                // The pane may have just been switched to by a search hit, in
+                // which case scrollTarget was set before this pane existed.
+                if let target = highlight.scrollTarget {
+                    DispatchQueue.main.async {
+                        withAnimation { proxy.scrollTo(target, anchor: .center) }
+                        highlight.scrollTarget = nil
                     }
-                    if textOverrideHasLowContrast {
-                        Label(L(.appearanceLowContrastWarning), systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption)
-                            .foregroundColor(.orange)
-                    }
-                }
-
-                Toggle(L(.appearanceRoundedCorners), isOn: Binding(
-                    get: { settingsManager.popupRoundedCorners },
-                    set: { settingsManager.popupRoundedCorners = $0 }
-                ))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle(L(.appearanceShowRichText), isOn: Binding(
-                        get: { settingsManager.popupShowsRichText },
-                        set: { settingsManager.popupShowsRichText = $0 }
-                    ))
-                    Text(L(.appearanceShowRichTextHint))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle(L(.appearanceShowSourceIcons), isOn: Binding(
-                        get: { settingsManager.popupShowsSourceIcons },
-                        set: { settingsManager.popupShowsSourceIcons = $0 }
-                    ))
-                    Text(L(.appearanceShowSourceIconsHint))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    sizeStepper(
-                        label: L(.appearanceTextSize),
-                        value: Binding(
-                            get: { settingsManager.popupFontSize },
-                            set: { settingsManager.popupFontSize = $0 }
-                        ),
-                        range: SettingsManager.minPopupFontSize...SettingsManager.maxPopupFontSize
-                    )
-                    sizeStepper(
-                        label: L(.appearanceIconSize),
-                        value: Binding(
-                            get: { settingsManager.popupIconSize },
-                            set: { settingsManager.popupIconSize = $0 }
-                        ),
-                        range: SettingsManager.minPopupIconSize...SettingsManager.maxPopupIconSize
-                    )
-                    Text(L(.appearanceSizesHint))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private func sizeStepper(
@@ -591,6 +645,7 @@ struct AppearancePreview: View {
 
 private struct SyncPane: View {
     @ObservedObject private var settingsManager = SettingsManager.shared
+    @EnvironmentObject private var highlight: SettingsHighlightState
     @State private var accountStatus: CKAccountStatus?
     @State private var accountStatusError: Bool = false
     @State private var pendingUploads: Int = 0
@@ -608,83 +663,105 @@ private struct SyncPane: View {
     private let refreshTimer = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        Form {
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle(isOn: Binding(
-                        get: { settingsManager.isCloudSyncEnabled },
-                        set: { settingsManager.isCloudSyncEnabled = $0 }
-                    )) {
-                        Text("Sync clipboard history to iCloud")
+        ScrollViewReader { proxy in
+            Form {
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(isOn: Binding(
+                            get: { settingsManager.isCloudSyncEnabled },
+                            set: { settingsManager.isCloudSyncEnabled = $0 }
+                        )) {
+                            Text("Sync clipboard history to iCloud")
+                        }
+                        Text("Items are end-to-end encrypted with a 256-bit key that lives only on devices you've paired — CloudKit only ever sees ciphertext. Text and rich text only in this version; images and files stay local. If you lose every paired device, the encrypted history is unrecoverable.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
                     }
-                    Text("Items are end-to-end encrypted with a 256-bit key that lives only on devices you've paired — CloudKit only ever sees ciphertext. Text and rich text only in this version; images and files stay local. If you lose every paired device, the encrypted history is unrecoverable.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
+                    .settingsSearchAnchor("sync.enable")
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle(isOn: Binding(
-                        get: { settingsManager.syncSensitiveItems },
-                        set: { settingsManager.syncSensitiveItems = $0 }
-                    )) {
-                        Text("Also sync items that look sensitive")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(isOn: Binding(
+                            get: { settingsManager.syncSensitiveItems },
+                            set: { settingsManager.syncSensitiveItems = $0 }
+                        )) {
+                            Text("Also sync items that look sensitive")
+                        }
+                        .disabled(!settingsManager.isCloudSyncEnabled)
+                        Text("By default, items that match patterns like credit cards, API keys, JWTs, or one-time codes stay on this Mac. Turn this on if you'd rather have everything synced.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
                     }
-                    .disabled(!settingsManager.isCloudSyncEnabled)
-                    Text("By default, items that match patterns like credit cards, API keys, JWTs, or one-time codes stay on this Mac. Turn this on if you'd rather have everything synced.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                    .settingsSearchAnchor("sync.sensitive")
                 }
-            }
 
-            if settingsManager.isCloudSyncEnabled {
-                Section("End-to-end encryption") {
-                    e2eeSection
+                if settingsManager.isCloudSyncEnabled {
+                    Section("End-to-end encryption") {
+                        e2eeSection
+                            .settingsSearchAnchor("sync.e2ee")
+                    }
                 }
-            }
 
-            Section("Status") {
-                statusSection
-                    .id(refreshToken)
-            }
+                Section("Status") {
+                    statusSection
+                        .id(refreshToken)
+                        .settingsSearchAnchor("sync.status")
+                }
 
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Button(role: .destructive) {
-                        showingWipeConfirm = true
-                    } label: {
-                        if isWiping {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Text("Wipe iCloud history…")
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Button(role: .destructive) {
+                            showingWipeConfirm = true
+                        } label: {
+                            if isWiping {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Text("Wipe iCloud history…")
+                            }
+                        }
+                        .disabled(isWiping)
+                        Text("Deletes the ClipboardHistory zone in your iCloud private database and clears the local sync state. Other devices will lose synced history on their next refresh.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        if let wipeError {
+                            Text(wipeError)
+                                .font(.caption)
+                                .foregroundColor(.red)
                         }
                     }
-                    .disabled(isWiping)
-                    Text("Deletes the ClipboardHistory zone in your iCloud private database and clears the local sync state. Other devices will lose synced history on their next refresh.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    if let wipeError {
-                        Text(wipeError)
-                            .font(.caption)
-                            .foregroundColor(.red)
+                    .confirmationDialog(
+                        "Wipe iCloud clipboard history?",
+                        isPresented: $showingWipeConfirm,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Wipe iCloud history", role: .destructive) {
+                            Task { await performWipe() }
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Removes every synced clipboard record from iCloud. Local history on this Mac stays unless you also choose 'Clear all' from the menu bar.")
                     }
+                    .settingsSearchAnchor("sync.wipeHistory")
                 }
-                .confirmationDialog(
-                    "Wipe iCloud clipboard history?",
-                    isPresented: $showingWipeConfirm,
-                    titleVisibility: .visible
-                ) {
-                    Button("Wipe iCloud history", role: .destructive) {
-                        Task { await performWipe() }
+            }
+            .formStyle(.grouped)
+            .onReceive(refreshTimer) { _ in refreshStatus() }
+            .onChange(of: highlight.scrollTarget) { _, target in
+                guard let target else { return }
+                withAnimation { proxy.scrollTo(target, anchor: .center) }
+                highlight.scrollTarget = nil
+            }
+            .onAppear {
+                refreshStatus()
+                // The pane may have just been switched to by a search hit, in
+                // which case scrollTarget was set before this pane existed.
+                if let target = highlight.scrollTarget {
+                    DispatchQueue.main.async {
+                        withAnimation { proxy.scrollTo(target, anchor: .center) }
+                        highlight.scrollTarget = nil
                     }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("Removes every synced clipboard record from iCloud. Local history on this Mac stays unless you also choose 'Clear all' from the menu bar.")
                 }
             }
         }
-        .formStyle(.grouped)
-        .onAppear { refreshStatus() }
-        .onReceive(refreshTimer) { _ in refreshStatus() }
     }
 
     @ViewBuilder
@@ -838,48 +915,67 @@ private struct SyncPane: View {
 
 private struct BlocklistPane: View {
     @ObservedObject private var settingsManager = SettingsManager.shared
+    @EnvironmentObject private var highlight: SettingsHighlightState
     @State private var newBundleID: String = ""
 
     var body: some View {
-        Form {
-            Section {
-                Text(L(.ignoredAppsHint))
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-
-                HStack {
-                    TextField(L(.bundleIDPlaceholder), text: $newBundleID)
-                        .textFieldStyle(.roundedBorder)
-                    Button(L(.addBundleID)) {
-                        settingsManager.addIgnoredBundleIdentifier(newBundleID)
-                        newBundleID = ""
-                    }
-                    .disabled(newBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            } header: {
-                Text(L(.ignoredApps))
-            }
-
-            if !settingsManager.ignoredBundleIdentifiers.isEmpty {
+        ScrollViewReader { proxy in
+            Form {
                 Section {
-                    ForEach(Array(settingsManager.ignoredBundleIdentifiers).sorted(), id: \.self) { bundleID in
-                        HStack {
-                            Text(bundleID)
-                                .font(.system(size: 12, design: .monospaced))
-                                .foregroundColor(.primary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Button(L(.removeBundleID)) {
-                                settingsManager.removeIgnoredBundleIdentifier(bundleID)
+                    Text(L(.ignoredAppsHint))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+
+                    HStack {
+                        TextField(L(.bundleIDPlaceholder), text: $newBundleID)
+                            .textFieldStyle(.roundedBorder)
+                        Button(L(.addBundleID)) {
+                            settingsManager.addIgnoredBundleIdentifier(newBundleID)
+                            newBundleID = ""
+                        }
+                        .disabled(newBundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    .settingsSearchAnchor("blocklist.apps")
+                } header: {
+                    Text(L(.ignoredApps))
+                }
+
+                if !settingsManager.ignoredBundleIdentifiers.isEmpty {
+                    Section {
+                        ForEach(Array(settingsManager.ignoredBundleIdentifiers).sorted(), id: \.self) { bundleID in
+                            HStack {
+                                Text(bundleID)
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundColor(.primary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Button(L(.removeBundleID)) {
+                                    settingsManager.removeIgnoredBundleIdentifier(bundleID)
+                                }
+                                .buttonStyle(.plain)
+                                .font(.caption)
+                                .foregroundColor(.red)
                             }
-                            .buttonStyle(.plain)
-                            .font(.caption)
-                            .foregroundColor(.red)
                         }
                     }
                 }
             }
+            .formStyle(.grouped)
+            .onChange(of: highlight.scrollTarget) { _, target in
+                guard let target else { return }
+                withAnimation { proxy.scrollTo(target, anchor: .center) }
+                highlight.scrollTarget = nil
+            }
+            .onAppear {
+                // The pane may have just been switched to by a search hit, in
+                // which case scrollTarget was set before this pane existed.
+                if let target = highlight.scrollTarget {
+                    DispatchQueue.main.async {
+                        withAnimation { proxy.scrollTo(target, anchor: .center) }
+                        highlight.scrollTarget = nil
+                    }
+                }
+            }
         }
-        .formStyle(.grouped)
     }
 }
 
@@ -1004,6 +1100,32 @@ class SettingsWindowController: NSWindowController {
 }
 
 // MARK: - Settings search highlight state
+
+/// Marks a settings row as a search-navigation target: gives it a stable
+/// scroll ID and a brief accent flash when it's the active search hit.
+private struct SettingsSearchAnchor: ViewModifier {
+    @EnvironmentObject private var highlight: SettingsHighlightState
+    let anchorID: String
+
+    func body(content: Content) -> some View {
+        content
+            .id(anchorID)
+            .padding(.horizontal, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color.accentColor.opacity(highlight.highlightedID == anchorID ? 0.22 : 0))
+            )
+            .animation(.easeOut(duration: 0.35), value: highlight.highlightedID)
+    }
+}
+
+extension View {
+    /// Registers this row as the scroll/flash target for the matching
+    /// `SettingsSearchIndex` entry. The ID must match the entry's `id`.
+    func settingsSearchAnchor(_ id: String) -> some View {
+        modifier(SettingsSearchAnchor(anchorID: id))
+    }
+}
 
 /// Shared between the search results list and the panes: which row to
 /// scroll to and flash after a search hit is chosen.

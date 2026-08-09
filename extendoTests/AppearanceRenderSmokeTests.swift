@@ -81,7 +81,12 @@ final class AppearanceRenderSmokeTests: XCTestCase {
             settings.popupTextColorHex = saved.2
         }
 
-        let hosting = NSHostingView(rootView: AppearancePane())
+        // The pane's rows carry `.settingsSearchAnchor(…)`, which reads the
+        // highlight state from the environment — supply one when hosting the
+        // pane outside SettingsView.
+        let hosting = NSHostingView(
+            rootView: AppearancePane().environmentObject(SettingsHighlightState())
+        )
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 490, height: 620),
             styleMask: [.titled],
