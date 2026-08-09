@@ -38,16 +38,25 @@ final class SettingsSearchRenderSmokeTests: XCTestCase {
         print("SMOKE PNG: \(url.path)")
     }
 
-    /// End-to-end check that `ScrollViewReader` actually drives a grouped
-    /// `Form`: host a pane in a window too short to show everything, flash the
-    /// *last* row, and confirm the pane consumed `scrollTarget` (its
-    /// `onChange`/`onAppear` handler ran and called `proxy.scrollTo`). The
-    /// PNG is the visual proof that the row was scrolled into view.
-    func testScrollTargetIsConsumedByPane() throws {
+    /// Guards the one piece of settings search that could silently stop
+    /// working: whether `ScrollViewReader.scrollTo` actually moves a grouped
+    /// `Form`. (The brief flagged it as the least-certain step, with a
+    /// flash-only fallback if it no-ops — so a regression must fail here
+    /// rather than quietly degrade.)
+    ///
+    /// The pane is hosted in a window far shorter than its content and the
+    /// *last* row is flashed. That row starts below the fold, so its highlight
+    /// cannot reach the viewport unless the form scrolls: if `scrollTo` were
+    /// removed from the pane, the visible pixels would be unchanged by the
+    /// flash and the comparison below fails. A baseline is captured twice
+    /// first, so a difference can't be blamed on render nondeterminism.
+    func testScrollToBringsAnOffscreenRowIntoView() throws {
         let highlight = SettingsHighlightState()
         let hosting = NSHostingView(
             rootView: AppearancePane().environmentObject(highlight)
         )
+        // Deliberately ~half the pane's content height, so the last row
+        // ("Icon size") is offscreen until something scrolls to it.
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 490, height: 300),
             styleMask: [.titled],
@@ -59,18 +68,29 @@ final class SettingsSearchRenderSmokeTests: XCTestCase {
         defer { window.orderOut(nil) }
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.7))
 
+        let unscrolled = try snapshot(of: hosting)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        XCTAssertEqual(
+            try snapshot(of: hosting), unscrolled,
+            "pane renders differ with no input, so the scroll comparison below would be meaningless"
+        )
+
         highlight.flash("appearance.iconSize")
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.2))
+        let scrolled = try snapshot(of: hosting)
 
+        XCTAssertNotEqual(
+            scrolled, unscrolled,
+            """
+            Flashing the form's last row changed nothing on screen: the row is \
+            below the fold, so scrollTo appears to be a no-op on this grouped \
+            Form. See the brief's flash-only fallback.
+            """
+        )
         XCTAssertNil(highlight.scrollTarget, "pane never handled the scroll target")
-        XCTAssertEqual(highlight.highlightedID, "appearance.iconSize")
 
-        let bounds = hosting.bounds
-        let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: bounds))
-        hosting.cacheDisplay(in: bounds, to: rep)
-        let data = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
         let url = Self.outputDir.appendingPathComponent("settings-search-scrolled.png")
-        try data.write(to: url)
+        try scrolled.write(to: url)
         print("SMOKE PNG: \(url.path)")
     }
 
@@ -89,15 +109,20 @@ final class SettingsSearchRenderSmokeTests: XCTestCase {
         // Let SwiftUI run a layout pass before caching.
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
 
-        let bounds = hosting.bounds
-        let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: bounds))
-        hosting.cacheDisplay(in: bounds, to: rep)
-        let data = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+        let data = try snapshot(of: hosting)
         XCTAssertGreaterThan(data.count, 10_000, "\(filename) looks empty")
 
         let url = Self.outputDir.appendingPathComponent(filename)
         try data.write(to: url)
         return url
+    }
+
+    /// PNG bytes of the hosting view's current on-screen content.
+    private func snapshot(of hosting: NSHostingView<some View>) throws -> Data {
+        let bounds = hosting.bounds
+        let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: bounds))
+        hosting.cacheDisplay(in: bounds, to: rep)
+        return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
     }
 
     private static var outputDir: URL = {
