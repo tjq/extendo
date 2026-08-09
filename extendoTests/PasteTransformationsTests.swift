@@ -47,6 +47,46 @@ final class PasteTransformationsTests: XCTestCase {
         XCTAssertEqual(result, "https://example.com/?b=2&a=1")
     }
 
+    /// Regression for a `URLComponents` round-trip bug: reassigning
+    /// `.queryItems` and reading `.string` back re-encodes surviving values
+    /// from their *decoded* form, silently turning `q=c%2B%2B` (a literal
+    /// "+", i.e. "C++") into `q=c++` — which a server reads as a space, a
+    /// semantic corruption of the search term. The percent-encoded value
+    /// must survive byte-identical while the tracking param next to it is
+    /// still stripped.
+    func testStripperPreservesPercentEncodedSurvivingValueByteIdentical() {
+        let input = "https://example.com/search?q=c%2B%2B&utm_source=x"
+        let result = PasteTransformations.strippingTrackingParams(from: input)
+        XCTAssertEqual(result, "https://example.com/search?q=c%2B%2B")
+    }
+
+    /// Regression for the same round-trip bug on the host side: assigning
+    /// back through `URLComponents` can silently punycode a raw-Unicode IDN
+    /// host. The host must stay exactly as typed when stripping fires.
+    func testStripperLeavesUnicodeHostRawWhenStrippingFires() {
+        let input = "https://münchen.example/?utm_source=x&id=1"
+        let result = PasteTransformations.strippingTrackingParams(from: input)
+        XCTAssertEqual(result, "https://münchen.example/?id=1")
+    }
+
+    /// A bare query key with no "=" is its own "name" per the spec (match
+    /// the whole pair) and, since it isn't on the tracking list, must
+    /// survive untouched.
+    func testStripperPreservesBareQueryKeyWithNoEquals() {
+        let input = "https://example.com/?flag&utm_source=x"
+        let result = PasteTransformations.strippingTrackingParams(from: input)
+        XCTAssertEqual(result, "https://example.com/?flag")
+    }
+
+    /// Documented, conservative consequence of matching names literally
+    /// (never percent-decoding them before comparison): a percent-encoded
+    /// tracking-param name is not recognized as tracking, so it survives.
+    func testStripperDoesNotStripPercentEncodedTrackingParamName() {
+        let input = "https://example.com/?%75tm_source=x&id=1"
+        let result = PasteTransformations.strippingTrackingParams(from: input)
+        XCTAssertEqual(result, input)
+    }
+
     // MARK: - apply() composition
 
     func testApplyComposesTrimThenStrip() {

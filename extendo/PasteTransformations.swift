@@ -41,29 +41,61 @@ enum PasteTransformations {
     /// schemeless string like "example.com/page?utm_source=x" (no scheme to
     /// parse). Empty query after stripping drops the "?" entirely. Fragment
     /// and the relative order of surviving params are preserved.
+    ///
+    /// **Byte-preserving by construction.** `URLComponents` is used only as
+    /// a gate ("is this whole string a URL with a scheme and host?") — never
+    /// to reconstruct the result. Reassigning `.queryItems` and reading
+    /// `.string` back re-encodes every surviving value from its *decoded*
+    /// form, which silently corrupts anything with meaningful percent-
+    /// encoding (`q=c%2B%2B` — a literal "+", i.e. "C++" — round-trips as
+    /// `q=c++`, which a server reads as a *space*) and can punycode a raw-
+    /// Unicode IDN host. So the actual edit is string surgery on `trimmed`:
+    /// find the query span (between the first "?" and the following "#" or
+    /// end), split it on "&", drop pairs whose name — the literal byte-run
+    /// before the first "=", unmodified and NOT percent-decoded, or the
+    /// whole pair if there's no "=" — matches the tracking list, rejoin
+    /// survivors in their original order, and splice back. Everything
+    /// outside the dropped pairs — host, path, fragment, surviving values,
+    /// their percent-encoding — is untouched, copied byte-for-byte from
+    /// `trimmed`. One accepted consequence of matching names literally: a
+    /// percent-encoded tracking-param name (`%75tm_source`) is *not*
+    /// recognized as tracking and survives — conservative by design, since
+    /// decoding the name to match it would reopen the same corruption risk
+    /// this rewrite exists to close.
     static func strippingTrackingParams(from text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard var components = URLComponents(string: trimmed),
+        guard let components = URLComponents(string: trimmed),
               components.scheme != nil,
               components.host != nil else {
             return text
         }
 
-        guard let items = components.queryItems, !items.isEmpty else {
+        guard let queryStart = trimmed.firstIndex(of: "?") else {
+            return text
+        }
+        let afterQuery = trimmed.index(after: queryStart)
+        let fragmentStart = trimmed[afterQuery...].firstIndex(of: "#") ?? trimmed.endIndex
+        let querySpan = trimmed[afterQuery..<fragmentStart]
+        guard !querySpan.isEmpty else {
             return text
         }
 
-        let surviving = items.filter { !isTrackingParam($0.name) }
-        guard surviving.count != items.count else {
+        let pairs = querySpan.split(separator: "&", omittingEmptySubsequences: false)
+        let survivors = pairs.filter { pair in
+            let name = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).first ?? pair
+            return !isTrackingParam(String(name))
+        }
+        guard survivors.count != pairs.count else {
             // Nothing to strip: return the original, unparsed text so
-            // formatting quirks URLComponents doesn't preserve (e.g. a
-            // trailing "?" with no query) aren't introduced unnecessarily.
+            // formatting quirks aren't introduced unnecessarily.
             return text
         }
 
-        components.queryItems = surviving.isEmpty ? nil : surviving
-        // Dropping `queryItems` to nil is what removes the "?" entirely;
-        // an empty array would round-trip through URLComponents as "?".
-        return components.string ?? text
+        let prefix = trimmed[trimmed.startIndex..<queryStart]
+        let suffix = trimmed[fragmentStart...] // "#..." or empty — untouched
+        guard !survivors.isEmpty else {
+            return String(prefix) + String(suffix)
+        }
+        return String(prefix) + "?" + survivors.joined(separator: "&") + String(suffix)
     }
 }
