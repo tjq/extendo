@@ -52,6 +52,11 @@ class ClipboardManager {
     /// mutations are applied via `applyRemoteUpsert` / `applyRemoteDelete`.
     var syncEngine: ClipboardSyncScheduling?
 
+    /// Injectable seam for `settings.playSoundOnCopy` — tests substitute a
+    /// no-op so the suite never plays real audio. Defaults to the system
+    /// "Pop" sound, played only for a genuinely new item; see `ingest`.
+    var soundPlayer: () -> Void = { NSSound(named: "Pop")?.play() }
+
     private let settings: SettingsManager
 
     /// Watches the storage *directory* rather than `history.json` itself: every
@@ -439,11 +444,17 @@ class ClipboardManager {
         // Look for an existing non-pinned item with the same content; if found,
         // refresh its timestamp and move it to the top of the unpinned section.
         let uploadedItem: ClipboardItem
+        // Whether this call landed a genuinely new item, as opposed to just
+        // refreshing an existing one's recency — the sound (below) only ever
+        // plays for the former; ruling is that re-copying something already
+        // in history should stay silent.
+        let isNewItem: Bool
         if let existingIndex = items.firstIndex(where: { contentSignature(for: $0) == signature && !$0.isPinned }) {
             var existing = items.remove(at: existingIndex)
             existing.createdAt = Date()
             insertUnpinnedAtTop(existing)
             uploadedItem = existing
+            isNewItem = false
         } else if let existing = items.first(where: { contentSignature(for: $0) == signature && $0.isPinned }) {
             // Already pinned: skip — no need to duplicate.
             // Still re-upload the pinned version so a remote unpinned copy
@@ -453,11 +464,16 @@ class ClipboardManager {
         } else {
             insertUnpinnedAtTop(item)
             uploadedItem = item
+            isNewItem = true
         }
 
         let removedIDs = trimToMaxCount()
         persistToDisk()
         NotificationCenter.default.post(name: .clipboardDidChange, object: nil)
+
+        if isNewItem && settings.playSoundOnCopy {
+            soundPlayer()
+        }
 
         syncEngine?.scheduleUpload(uploadedItem)
         for removedID in removedIDs {

@@ -46,7 +46,9 @@ final class SettingsSearchIndexTests: XCTestCase {
         // see Tier 3 task-1-report.md.
         // Raised 45->48 for appearance.titleLines / appearance.timestamps /
         // appearance.hintChips — see Tier 3 task-2-report.md.
-        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 48)
+        // Raised 48->50 for general.soundOnCopy / general.language — see
+        // Tier 3 task-3-report.md.
+        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 50)
     }
 }
 #endif // os(macOS)

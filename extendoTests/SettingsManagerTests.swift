@@ -934,4 +934,56 @@ final class SettingsManagerTests: XCTestCase {
 
         XCTAssertNil(sut.plainTextPasteShortcut)
     }
+
+    // MARK: - Play sound on copy
+
+    func testPlaySoundOnCopyDefaultsToFalse() {
+        XCTAssertFalse(sut.playSoundOnCopy)
+    }
+
+    func testPlaySoundOnCopyPersists() {
+        sut.playSoundOnCopy = true
+
+        XCTAssertTrue(sut.playSoundOnCopy)
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: "playSoundOnCopy"))
+    }
+
+    func testResetRestoresPlaySoundOnCopyOff() {
+        sut.playSoundOnCopy = true
+        sut.resetToDefaults()
+        XCTAssertFalse(sut.playSoundOnCopy)
+    }
+
+    // MARK: - Language override
+
+    func testLanguageOverrideDefaultsToNil() {
+        XCTAssertNil(sut.languageOverride)
+    }
+
+    func testLanguageOverridePersistsAndRoundTrips() {
+        sut.languageOverride = "es"
+
+        XCTAssertEqual(sut.languageOverride, "es")
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "languageOverride"), "es")
+    }
+
+    func testLanguageOverrideClearedRemovesStoredValue() {
+        sut.languageOverride = "es"
+        sut.languageOverride = nil
+
+        XCTAssertNil(sut.languageOverride)
+        XCTAssertNil(UserDefaults.standard.string(forKey: "languageOverride"))
+    }
+
+    func testLanguageOverrideChangePostsNotification() {
+        let exp = expectation(forNotification: .languageDidChange, object: nil)
+        sut.languageOverride = "fr"
+        wait(for: [exp], timeout: 1.0)
+    }
+
+    func testResetRestoresNilLanguageOverride() {
+        sut.languageOverride = "de"
+        sut.resetToDefaults()
+        XCTAssertNil(sut.languageOverride)
+    }
 }

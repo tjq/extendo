@@ -863,4 +863,58 @@ final class ClipboardManagerTests: XCTestCase {
 
         XCTAssertLessThanOrEqual(sut.items.filter { !$0.isPinned }.count, 5)
     }
+
+    // MARK: - Sound on copy
+
+    func testNewItemPlaysSoundWhenSettingIsOn() {
+        SettingsManager.shared.playSoundOnCopy = true
+        var playCount = 0
+        sut.soundPlayer = { playCount += 1 }
+
+        sut.captureOrDiscard(ClipboardItem.previewText("A"))
+
+        XCTAssertEqual(playCount, 1)
+    }
+
+    func testNewItemStaysSilentWhenSettingIsOff() {
+        SettingsManager.shared.playSoundOnCopy = false
+        var playCount = 0
+        sut.soundPlayer = { playCount += 1 }
+
+        sut.captureOrDiscard(ClipboardItem.previewText("A"))
+
+        XCTAssertEqual(playCount, 0)
+    }
+
+    /// The ruling: re-copying content already at the top of history is a
+    /// dedup refresh (timestamp bump + reorder), not a new item, so it must
+    /// not play a sound even though the same content played one the first
+    /// time around.
+    func testDedupRefreshOfAnExistingItemStaysSilent() {
+        SettingsManager.shared.playSoundOnCopy = true
+        var playCount = 0
+        sut.soundPlayer = { playCount += 1 }
+
+        sut.captureOrDiscard(ClipboardItem.previewText("A"))
+        sut.captureOrDiscard(ClipboardItem.previewText("A"))
+
+        XCTAssertEqual(sut.items.count, 1, "dedup should not create a second row")
+        XCTAssertEqual(playCount, 1, "only the first, genuinely-new copy should have played a sound")
+    }
+
+    /// Same silence guarantee when the existing match is pinned rather than
+    /// unpinned — that branch returns before the sound gate is even reached.
+    func testReCopyingAnAlreadyPinnedItemStaysSilent() {
+        SettingsManager.shared.playSoundOnCopy = true
+        var playCount = 0
+        sut.soundPlayer = { playCount += 1 }
+
+        sut.setHistory(["A"])
+        sut.togglePin(at: 0)
+        XCTAssertTrue(sut.items[0].isPinned)
+
+        sut.captureOrDiscard(ClipboardItem.previewText("A"))
+
+        XCTAssertEqual(playCount, 0)
+    }
 }

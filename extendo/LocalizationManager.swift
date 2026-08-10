@@ -219,6 +219,11 @@ enum LocalizedString: String, CaseIterable {
     case fuzzySearchCaption
     case closeAfterPasteLabel
     case closeAfterPasteCaption
+
+    // Sound + language override
+    case soundOnCopyLabel
+    case languageLabel
+    case languageSystem
 }
 
 struct LocaleInfo: Hashable {
@@ -418,7 +423,10 @@ class LocalizationManager {
                 .fuzzySearchCaption: "Match scattered letters, not just exact text.",
                 .plainTextHotkeyLabel: "Paste latest as plain text",
                 .closeAfterPasteLabel: "Close popup after pasting",
-                .closeAfterPasteCaption: "Turn off to keep the popup open and paste several items in a row."
+                .closeAfterPasteCaption: "Turn off to keep the popup open and paste several items in a row.",
+                .soundOnCopyLabel: "Play sound on copy",
+                .languageLabel: "Language",
+                .languageSystem: "System"
             ],
 
             // Spanish
@@ -882,10 +890,23 @@ class LocalizationManager {
         ]
     }
 
-    /// Get localized string for the current system locale
+    /// Language code actually used for lookups: `SettingsManager.languageOverride`
+    /// wins when set, even if it names a language with no dictionary here (a
+    /// typo, or a language dropped in some future release) — `string(_:)`'s
+    /// English fallback below absorbs that case the same way it absorbs a
+    /// missing key in a real language, so an invalid override degrades to
+    /// English rather than crashing or silently reverting to the system
+    /// locale. `nil` (the default) means "follow the system", i.e.
+    /// `currentLocale`. Read fresh on every call rather than cached, so a
+    /// settings change takes effect on the very next lookup.
+    private var resolvedLanguageCode: String {
+        SettingsManager.shared.languageOverride ?? currentLocale.language
+    }
+
+    /// Get localized string for the effective language (override, else system locale)
     func string(_ key: LocalizedString) -> String {
         // Try exact language match first
-        if let langTranslations = translations[currentLocale.language],
+        if let langTranslations = translations[resolvedLanguageCode],
            let translation = langTranslations[key] {
             return translation
         }
@@ -905,15 +926,41 @@ class LocalizationManager {
         currentLocale = LocaleInfo.current()
     }
 
-    /// Get current language code
+    /// Get the effective language code (override, else system locale) — see
+    /// `resolvedLanguageCode`.
     var currentLanguage: String {
-        return currentLocale.language
+        return resolvedLanguageCode
     }
 
     /// Get list of supported languages
     var supportedLanguages: [String] {
         return Array(translations.keys).sorted()
     }
+
+    /// Native-name / English-name pairs for every supported language, sorted
+    /// by native name — the source the language `Picker` in Settings reads to
+    /// build its "System" + per-language row list. `Locale` renders a
+    /// language's own name in that language when asked with its own
+    /// identifier as the presentation locale (e.g. "Español" for "es"),
+    /// falling back to the code itself if `Locale` doesn't recognize it.
+    var supportedLanguageDisplayNames: [(code: String, nativeName: String)] {
+        supportedLanguages.map { code in
+            let presentationLocale = Locale(identifier: code)
+            let name = presentationLocale.localizedString(forLanguageCode: code) ?? code
+            return (code: code, nativeName: name.isEmpty ? code : name)
+        }
+    }
+}
+
+/// Posted whenever the effective UI language changes — currently only from
+/// `SettingsManager.languageOverride`'s `didSet`. `LocalizationManager`
+/// itself needs no observer: `string(_:)` re-reads the override on every
+/// call, so already-drawn SwiftUI text still needs *something* to prompt a
+/// redraw, which is what this notification is for (see `SettingsView`'s
+/// `refreshToken` idiom). The popup panel only re-localizes the next time
+/// it's shown — see task-3-report.md for why that's acceptable here.
+extension Notification.Name {
+    static let languageDidChange = Notification.Name("languageDidChange")
 }
 
 // Convenience global function for cleaner syntax

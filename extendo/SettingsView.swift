@@ -9,6 +9,15 @@ struct SettingsView: View {
     @StateObject private var search = SettingsSearchModel()
     @StateObject private var highlight = SettingsHighlightState()
 
+    /// Bumped on `.languageDidChange` and applied via `.id(_:)` to the
+    /// sidebar and the active pane below — forcing SwiftUI to throw away
+    /// already-rendered `L()` text and redraw with the new language. Kept
+    /// off `selectedPane`/`search` themselves so switching the language
+    /// doesn't also snap the user back to whatever pane/query they started
+    /// on. Panes lose their own transient `@State` (e.g. a shortcut mid-
+    /// recording) on a language switch — an accepted, rare-edge-case cost.
+    @State private var languageRefreshToken: Int = 0
+
     init(initialPane: SettingsPane = .general) {
         _selectedPane = State(initialValue: initialPane)
     }
@@ -33,6 +42,7 @@ struct SettingsView: View {
                         }
                     }
                     .listStyle(.sidebar)
+                    .id(languageRefreshToken)
                 } else if search.results.isEmpty {
                     Spacer()
                     Text(L(.searchNoResults)).foregroundColor(.secondary)
@@ -73,8 +83,12 @@ struct SettingsView: View {
             }
             .environmentObject(highlight)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .id(languageRefreshToken)
         }
         .frame(width: 680, height: 500)
+        .onReceive(NotificationCenter.default.publisher(for: .languageDidChange)) { _ in
+            languageRefreshToken &+= 1
+        }
     }
 }
 
@@ -163,6 +177,23 @@ private struct GeneralPane: View {
 
                     Toggle(L(.launchAtLogin), isOn: $loginItems.launchAtLogin)
                         .settingsSearchAnchor("general.launchAtLogin")
+
+                    Toggle(L(.soundOnCopyLabel), isOn: Binding(
+                        get: { settingsManager.playSoundOnCopy },
+                        set: { settingsManager.playSoundOnCopy = $0 }
+                    ))
+                    .settingsSearchAnchor("general.soundOnCopy")
+
+                    Picker(L(.languageLabel), selection: Binding<String?>(
+                        get: { settingsManager.languageOverride },
+                        set: { settingsManager.languageOverride = $0 }
+                    )) {
+                        Text(L(.languageSystem)).tag(String?.none)
+                        ForEach(LocalizationManager.shared.supportedLanguageDisplayNames, id: \.code) { entry in
+                            Text(entry.nativeName).tag(String?.some(entry.code))
+                        }
+                    }
+                    .settingsSearchAnchor("general.language")
                 }
 
                 Section(L(.keyboardShortcuts)) {

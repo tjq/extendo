@@ -61,6 +61,20 @@ enum SettingsSearchIndex {
             keywords: ["startup", "login item", "start automatically", "boot"]
         ),
         SettingsSearchEntry(
+            id: "general.soundOnCopy",
+            pane: .general,
+            title: { L(.soundOnCopyLabel) },
+            englishTitle: "Play sound on copy",
+            keywords: ["sound", "audio", "feedback", "beep", "pop"]
+        ),
+        SettingsSearchEntry(
+            id: "general.language",
+            pane: .general,
+            title: { L(.languageLabel) },
+            englishTitle: "Language",
+            keywords: ["language", "locale", "translation"]
+        ),
+        SettingsSearchEntry(
             id: "general.checkInterval",
             pane: .general,
             title: { L(.pollIntervalLabel) },

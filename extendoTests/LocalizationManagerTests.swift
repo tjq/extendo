@@ -8,10 +8,12 @@ final class LocalizationManagerTests: XCTestCase {
     override func setUp() {
         super.setUp()
         sut = LocalizationManager.shared
+        SettingsManager.shared.languageOverride = nil
     }
 
     override func tearDown() {
         sut = nil
+        SettingsManager.shared.languageOverride = nil
         super.tearDown()
     }
 
@@ -113,6 +115,54 @@ final class LocalizationManagerTests: XCTestCase {
 
     func testCurrentLanguageIsNotEmpty() {
         XCTAssertFalse(sut.currentLanguage.isEmpty)
+    }
+
+    // MARK: - Language Override Tests
+
+    func testLanguageOverrideWinsOverSystemLocale() {
+        SettingsManager.shared.languageOverride = "es"
+
+        XCTAssertEqual(sut.string(.quit), "Salir")
+        XCTAssertEqual(sut.currentLanguage, "es")
+    }
+
+    func testNilLanguageOverrideFollowsSystemLocale() {
+        SettingsManager.shared.languageOverride = nil
+
+        XCTAssertEqual(sut.currentLanguage, LocaleInfo.current().language)
+    }
+
+    func testBogusLanguageOverrideFallsBackToEnglish() {
+        SettingsManager.shared.languageOverride = "xx-not-a-real-language"
+
+        XCTAssertEqual(sut.string(.quit), "Quit")
+        for key in LocalizedString.allCases {
+            XCTAssertFalse(sut.string(key).isEmpty, "\(key) should still fall back to English")
+        }
+    }
+
+    func testLanguageOverrideChangeIsPickedUpImmediately() {
+        SettingsManager.shared.languageOverride = nil
+        XCTAssertEqual(sut.string(.settings), "Settings...")
+
+        SettingsManager.shared.languageOverride = "fr"
+        XCTAssertEqual(sut.string(.settings), "Paramètres...")
+
+        SettingsManager.shared.languageOverride = nil
+        XCTAssertEqual(sut.string(.settings), "Settings...")
+    }
+
+    // MARK: - Supported Language Display Names
+
+    func testSupportedLanguageDisplayNamesCoversEveryLanguage() {
+        let names = sut.supportedLanguageDisplayNames
+        XCTAssertEqual(Set(names.map(\.code)), Set(sut.supportedLanguages))
+    }
+
+    func testSupportedLanguageDisplayNamesAreNonEmpty() {
+        for entry in sut.supportedLanguageDisplayNames {
+            XCTAssertFalse(entry.nativeName.isEmpty, "\(entry.code) should have a display name")
+        }
     }
 
     // MARK: - Fallback Tests

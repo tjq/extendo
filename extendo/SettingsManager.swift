@@ -218,6 +218,8 @@ public class SettingsManager: ObservableObject {
     private let trimWhitespaceOnPasteKey = "trimWhitespaceOnPaste"
     private let stripTrackingParamsOnPasteKey = "stripTrackingParamsOnPaste"
     private let popupFuzzySearchKey = "popupFuzzySearch"
+    private let playSoundOnCopyKey = "playSoundOnCopy"
+    private let languageOverrideKey = "languageOverride"
 
     public static let defaultMaxHistoryCount = 200
     public static let minHistoryCount = 5
@@ -685,6 +687,36 @@ public class SettingsManager: ObservableObject {
         }
     }
 
+    /// When true, a genuinely new clipboard item — not an existing one merely
+    /// refreshed to the top by a repeat copy — plays a short system sound as
+    /// it lands. See `ClipboardManager.ingest` for the new-vs-refresh split,
+    /// and its `soundPlayer` seam for how tests observe this without playing
+    /// real audio.
+    @Published public var playSoundOnCopy: Bool {
+        didSet {
+            UserDefaults.standard.set(playSoundOnCopy, forKey: playSoundOnCopyKey)
+        }
+    }
+
+    /// User-selected UI language, overriding the system locale. `nil` (the
+    /// default) means "follow the system" — `LocalizationManager` reads this
+    /// property directly at lookup time rather than being pushed a copy, so
+    /// there's nothing here to keep in sync. A value that names a language
+    /// with no dictionary in `LocalizationManager` isn't validated or
+    /// rejected here; its per-key English fallback absorbs that. Posts
+    /// `.languageDidChange` so already-drawn UI observing that notification
+    /// knows to re-render — see `SettingsView`'s `refreshToken` idiom.
+    @Published public var languageOverride: String? {
+        didSet {
+            if let value = languageOverride {
+                UserDefaults.standard.set(value, forKey: languageOverrideKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: languageOverrideKey)
+            }
+            NotificationCenter.default.post(name: .languageDidChange, object: nil)
+        }
+    }
+
     /// Stable identifier for this Mac, persisted across launches. Used so a
     /// receiving iOS device can label items "from your MacBook" without
     /// CloudKit telling it which device pushed.
@@ -733,6 +765,8 @@ public class SettingsManager: ObservableObject {
         trimWhitespaceOnPaste = SettingsManager.loadTrimWhitespaceOnPaste()
         stripTrackingParamsOnPaste = SettingsManager.loadStripTrackingParamsOnPaste()
         popupFuzzySearch = SettingsManager.loadPopupFuzzySearch()
+        playSoundOnCopy = SettingsManager.loadPlaySoundOnCopy()
+        languageOverride = SettingsManager.loadLanguageOverride()
         deviceID = SettingsManager.loadOrSeedDeviceID()
     }
 
@@ -1025,6 +1059,15 @@ public class SettingsManager: ObservableObject {
         return UserDefaults.standard.bool(forKey: "popupFuzzySearch")
     }
 
+    private static func loadPlaySoundOnCopy() -> Bool {
+        // Default: off — silent unless explicitly turned on.
+        return UserDefaults.standard.bool(forKey: "playSoundOnCopy")
+    }
+
+    private static func loadLanguageOverride() -> String? {
+        return UserDefaults.standard.string(forKey: "languageOverride")
+    }
+
     private static func loadOrSeedDeviceID() -> String {
         if let existing = UserDefaults.standard.string(forKey: "deviceID") {
             return existing
@@ -1100,6 +1143,8 @@ public class SettingsManager: ObservableObject {
         trimWhitespaceOnPaste = false
         stripTrackingParamsOnPaste = false
         popupFuzzySearch = false
+        playSoundOnCopy = false
+        languageOverride = nil
         // E2EE state is not reset here: the actual key material lives in
         // CryptoVault (Keychain) and needs an explicit user-confirmed unpair
         // before deletion. Callers that want a hard reset should call
