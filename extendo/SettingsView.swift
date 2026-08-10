@@ -240,6 +240,27 @@ private struct GeneralPane: View {
                     }
                     .settingsSearchAnchor("general.popupPosition")
 
+                    Picker(L(.targetDisplayLabel), selection: Binding(
+                        get: { settingsManager.popupTargetDisplay },
+                        set: { settingsManager.popupTargetDisplay = $0 }
+                    )) {
+                        ForEach(PopupTargetDisplay.allCases, id: \.self) { display in
+                            Text(display.localizedTitle).tag(display)
+                        }
+                    }
+                    .settingsSearchAnchor("general.targetDisplay")
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(L(.closeAfterPasteLabel), isOn: Binding(
+                            get: { settingsManager.closePopupAfterPaste },
+                            set: { settingsManager.closePopupAfterPaste = $0 }
+                        ))
+                        Text(L(.closeAfterPasteCaption))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .settingsSearchAnchor("general.closeAfterPaste")
+
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle(L(.fuzzySearchLabel), isOn: Binding(
                             get: { settingsManager.popupFuzzySearch },

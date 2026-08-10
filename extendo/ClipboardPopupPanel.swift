@@ -52,6 +52,17 @@ class ClipboardPopupController {
     private weak var anchorButton: NSStatusBarButton?
     /// Arrow x-offset in the panel's coordinates, derived from the anchor.
     private var arrowMidX: CGFloat?
+    /// Screen holding the front window of the app the popup was summoned
+    /// over, resolved once per `show()`. nil whenever it doesn't apply — the
+    /// target-display setting is `.mouseDisplay`, the popup is menu-bar
+    /// anchored, or that app has no locatable on-screen window — and the
+    /// pointer's screen is used instead.
+    ///
+    /// Resolved once rather than on demand because the lookup is a
+    /// CGWindowList sweep and `availableListHeight()` runs from
+    /// `updateView()`, i.e. on every keystroke; caching also stops the popup
+    /// hopping displays mid-search if the front window moves underneath it.
+    private var activeAppScreen: NSScreen?
 
     init(clipboardManager: ClipboardManager, blobDirectory: URL? = nil) {
         self.clipboardManager = clipboardManager
@@ -76,6 +87,9 @@ class ClipboardPopupController {
         recomputeFilter()
 
         previousApp = NSWorkspace.shared.frontmostApplication
+        activeAppScreen = (button == nil && SettingsManager.shared.popupTargetDisplay == .activeAppDisplay)
+            ? resolveActiveAppScreen()
+            : nil
 
         if panel == nil {
             panel = ClipboardPopupPanel()
@@ -99,6 +113,7 @@ class ClipboardPopupController {
         isVisible = false
         anchorButton = nil
         arrowMidX = nil
+        activeAppScreen = nil
         removeEventMonitors()
 
         if restoreFocus, let app = previousApp {
@@ -255,14 +270,66 @@ class ClipboardPopupController {
         if let buttonWindow = anchorButton?.window {
             screen = buttonWindow.screen ?? NSScreen.main
         } else {
-            let mouse = NSEvent.mouseLocation
-            screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main
+            screen = hotkeyTargetScreen()
         }
         guard let visibleHeight = screen?.visibleFrame.height else {
             return ClipboardPopupView.defaultMaxListHeight
         }
         let chromeAllowance: CGFloat = 130
         return max(240, visibleHeight - chromeAllowance)
+    }
+
+    // MARK: - Target display
+
+    /// The screen the hotkey-summoned popup belongs on, per the
+    /// `popupTargetDisplay` setting. Both the placement and the height
+    /// allowance resolve their screen through here, so they can never
+    /// disagree and size the panel for one display while putting it on
+    /// another.
+    private func hotkeyTargetScreen() -> NSScreen? {
+        if let screen = activeAppScreen { return screen }
+        return NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+            ?? NSScreen.main
+    }
+
+    /// The screen holding the front window of the app the popup is being
+    /// summoned over, or nil if that can't be determined (no on-screen
+    /// window, or the window sits on no screen).
+    ///
+    /// Only correct while called from `show()`, before `NSApp.activate` —
+    /// after that `frontmostApplication` is extendo itself. `previousApp` is
+    /// preferred anyway since `show()` has just captured it.
+    private func resolveActiveAppScreen() -> NSScreen? {
+        guard let pid = (previousApp ?? NSWorkspace.shared.frontmostApplication)?.processIdentifier,
+              let primaryMaxY = NSScreen.screens.first?.frame.maxY,
+              let windows = CGWindowListCopyWindowInfo(
+                  [.optionOnScreenOnly, .excludeDesktopElements],
+                  kCGNullWindowID
+              ) as? [[String: Any]] else {
+            return nil
+        }
+
+        let screenFrames = NSScreen.screens.map { $0.frame }
+
+        // The list comes back front-to-back, so the first window that belongs
+        // to the app *and* lands on a screen is its front window. Layer 0 is
+        // the normal window level — skipping everything else keeps a status
+        // item or a floating palette from standing in for the real window.
+        for window in windows {
+            guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+                  (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  let boundsDict = window[kCGWindowBounds as String] as? [String: Any],
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary),
+                  let index = PopupScreenPlacement.screenIndex(
+                      forWindowBounds: bounds,
+                      screenFrames: screenFrames,
+                      primaryScreenMaxY: primaryMaxY
+                  ) else {
+                continue
+            }
+            return NSScreen.screens[index]
+        }
+        return nil
     }
 
     // MARK: - Positioning
@@ -306,12 +373,14 @@ class ClipboardPopupController {
     }
 
     /// Hotkey mode: placed per the "popup position" setting — near the mouse
-    /// pointer (default) or pinned to a corner of the screen the pointer is
-    /// on, always clamped to that screen's visible frame.
+    /// pointer (default) or pinned to a corner of the target screen, always
+    /// clamped to that screen's visible frame. Which screen is the target is
+    /// the "show popup on" setting's business (`hotkeyTargetScreen`); when it
+    /// isn't the pointer's screen, mouse mode's clamping is what pulls the
+    /// panel back onto it.
     private func positionPanelFloating(_ panel: ClipboardPopupPanel) {
         let anchor = NSEvent.mouseLocation
-        let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(anchor) }) ?? NSScreen.main
-        guard let screen = targetScreen else { return }
+        guard let screen = hotkeyTargetScreen() else { return }
 
         let origin = PopupScreenPlacement.origin(
             position: SettingsManager.shared.popupScreenPosition,
@@ -486,21 +555,65 @@ class ClipboardPopupController {
         )
 
         let appToActivate = previousApp
-        hide(restoreFocus: false)
+
+        // "Close popup after pasting" off means the panel survives the paste
+        // so the next item is one click away; `previousApp` is deliberately
+        // left set, so the *next* selection can activate the same app again.
+        let keepOpen = !SettingsManager.shared.closePopupAfterPaste
+
+        // Whether a ⌘V is actually going to be typed — decided up front
+        // because it's the only reason to hand focus to the other app at
+        // all. Untrusted posts are dropped silently, so an untrusted app
+        // just leaves the item on the clipboard for a manual paste.
+        let willSynthesizePaste = SettingsManager.shared.autoPasteEnabled && PasteSynthesizer.isTrusted
+
+        if !keepOpen {
+            hide(restoreFocus: false)
+        } else if !willSynthesizePaste {
+            // Nothing is going to be typed into the other app, so there's
+            // nothing to hand focus over for: stage the clipboard and let the
+            // popup keep the keyboard. Otherwise every pick in this mode
+            // would flash the user out of the popup and straight back into
+            // it. Focus returns to their app when they dismiss the popup.
+            manager.pasteItem(at: actualIndex, asPlainText: plainText)
+            return
+        }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             appToActivate?.activate(options: [])
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                manager.pasteItem(at: actualIndex, asPlainText: plainText)
                 // The clipboard is loaded and the previous app is frontmost
-                // again — press ⌘V for the user. Untrusted posts are dropped
-                // silently, so check first and leave the item on the
-                // clipboard for a manual paste.
-                if SettingsManager.shared.autoPasteEnabled && PasteSynthesizer.isTrusted {
+                // again — press ⌘V for the user.
+                manager.pasteItem(at: actualIndex, asPlainText: plainText)
+                if willSynthesizePaste {
                     PasteSynthesizer.synthesizeCmdV()
+                }
+                if keepOpen {
+                    // Delay is for the ⌘V above: it's a posted CGEvent, and
+                    // pulling activation back before the target app has taken
+                    // it off its queue would paste into the popup's own search
+                    // field instead.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                        self?.reclaimKeyFocus()
+                    }
                 }
             }
         }
+    }
+
+    /// Gives key focus back to a popup that stayed open through a paste.
+    ///
+    /// Without this the panel would still be on screen but deaf: its key
+    /// monitor is a *local* one, so ↑/↓/Return/Esc stop reaching it the
+    /// moment the app being pasted into becomes frontmost, and the only ways
+    /// left to dismiss it would be a click outside or the global hotkey. The
+    /// panel is `.nonactivatingPanel`, so this is the only place activation
+    /// bounces back — a plain click on a row does not steal focus from the
+    /// app underneath.
+    private func reclaimKeyFocus() {
+        guard isVisible, let panel = panel else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
     }
 
     private func togglePinForVisibleItem(at visibleIndex: Int) {
@@ -568,6 +681,30 @@ enum PopupScreenPlacement {
                 y: visibleFrame.minY + cornerMargin
             )
         }
+    }
+
+    /// Which of `screenFrames` holds the midpoint of a CoreGraphics window
+    /// rect — the pure half of the `.activeAppDisplay` target policy.
+    ///
+    /// `windowBounds` is a `kCGWindowBounds` rect: flipped relative to
+    /// AppKit, with its origin at the top-left of the primary display and y
+    /// growing downward. `primaryScreenMaxY` (`NSScreen.screens.first?.frame.maxY`)
+    /// is the line the two coordinate systems are mirrored about. The
+    /// midpoint — not the origin — decides, so a window straddling two
+    /// screens goes with whichever holds most of it.
+    ///
+    /// Returns nil when the midpoint is on no screen at all (an off-screen
+    /// or stale window rect); callers fall back to the pointer's screen.
+    static func screenIndex(
+        forWindowBounds windowBounds: CGRect,
+        screenFrames: [CGRect],
+        primaryScreenMaxY: CGFloat
+    ) -> Int? {
+        let midpoint = CGPoint(
+            x: windowBounds.midX,
+            y: primaryScreenMaxY - windowBounds.midY
+        )
+        return screenFrames.firstIndex(where: { $0.contains(midpoint) })
     }
 
     /// Below-right of the pointer, flipped above it when there's no room

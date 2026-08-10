@@ -47,6 +47,28 @@ public enum PopupScreenPosition: String, Codable, CaseIterable {
     }
 }
 
+/// Which display the hotkey-summoned popup is shown on. Raw values are
+/// persisted in UserDefaults — don't rename cases without a migration.
+/// Orthogonal to `PopupScreenPosition`, which decides *where* on that
+/// display the popup lands. The menu-bar popup ignores this and always drops
+/// down from its icon, on whichever display the menu bar was clicked.
+public enum PopupTargetDisplay: String, Codable, CaseIterable {
+    /// The display the mouse pointer is on (the historical behavior).
+    case mouseDisplay
+    /// The display holding the front window of the app you were just using —
+    /// so the popup shows up where you are typing, not where you left the
+    /// pointer. Falls back to `mouseDisplay` when that app has no on-screen
+    /// window to locate.
+    case activeAppDisplay
+
+    public var localizedTitle: String {
+        switch self {
+        case .mouseDisplay: return L(.targetDisplayMouse)
+        case .activeAppDisplay: return L(.targetDisplayActiveApp)
+        }
+    }
+}
+
 /// How long unpinned history items are kept before they're pruned
 /// automatically. Raw values are persisted in UserDefaults — don't rename
 /// cases without a migration. Pinned items are never pruned.
@@ -174,6 +196,8 @@ public class SettingsManager: ObservableObject {
     private let popupShowsSourceIconsKey = "popupShowsSourceIcons"
     private let popupPageSizeKey = "popupPageSize"
     private let popupScreenPositionKey = "popupScreenPosition"
+    private let popupTargetDisplayKey = "popupTargetDisplay"
+    private let closePopupAfterPasteKey = "closePopupAfterPaste"
     private let popupFontSizeKey = "popupFontSize"
     private let popupIconSizeKey = "popupIconSize"
     private let historyRetentionPeriodKey = "historyRetentionPeriod"
@@ -359,6 +383,28 @@ public class SettingsManager: ObservableObject {
     @Published public var popupScreenPosition: PopupScreenPosition {
         didSet {
             UserDefaults.standard.set(popupScreenPosition.rawValue, forKey: popupScreenPositionKey)
+        }
+    }
+
+    /// Which display the hotkey-summoned popup opens on. Combines with
+    /// `popupScreenPosition`: this picks the screen, that picks the spot on
+    /// it. Irrelevant on a single-display Mac.
+    @Published public var popupTargetDisplay: PopupTargetDisplay {
+        didSet {
+            UserDefaults.standard.set(popupTargetDisplay.rawValue, forKey: popupTargetDisplayKey)
+        }
+    }
+
+    /// When true (the default, and the only behavior before this setting
+    /// existed), choosing an item dismisses the popup. When false the popup
+    /// stays up so several items can be pasted in a row, and keeps the
+    /// keyboard throughout: it only hands focus to the app being pasted into
+    /// when `autoPasteEnabled` means there's a ⌘V to type there, and takes it
+    /// back once that has gone through. See
+    /// `ClipboardPopupController.selectVisibleItem`.
+    @Published public var closePopupAfterPaste: Bool {
+        didSet {
+            UserDefaults.standard.set(closePopupAfterPaste, forKey: closePopupAfterPasteKey)
         }
     }
 
@@ -619,6 +665,8 @@ public class SettingsManager: ObservableObject {
         captureRichText = SettingsManager.loadCaptureFlag(forKey: "captureRichText")
         maxItemBytes = SettingsManager.loadMaxItemBytes()
         popupScreenPosition = SettingsManager.loadPopupScreenPosition()
+        popupTargetDisplay = SettingsManager.loadPopupTargetDisplay()
+        closePopupAfterPaste = SettingsManager.loadClosePopupAfterPaste()
         popupFontSize = SettingsManager.loadPopupFontSize()
         popupIconSize = SettingsManager.loadPopupIconSize()
         ignoredBundleIdentifiers = SettingsManager.loadIgnoredBundleIdentifiers()
@@ -744,6 +792,28 @@ public class SettingsManager: ObservableObject {
             return .mouse
         }
         return position
+    }
+
+    /// Non-private (unlike its siblings) so tests can exercise the
+    /// unrecognized-raw-value fallback without rebuilding the singleton.
+    static func loadPopupTargetDisplay() -> PopupTargetDisplay {
+        guard let raw = UserDefaults.standard.string(forKey: "popupTargetDisplay"),
+              let display = PopupTargetDisplay(rawValue: raw) else {
+            return .mouseDisplay
+        }
+        return display
+    }
+
+    /// Defaults to *on*, so it has to check for the key's presence:
+    /// `UserDefaults.bool(forKey:)` reports false for a key that was never
+    /// written, which would silently flip every existing install into the
+    /// stay-open mode on first launch. Non-private so tests can exercise
+    /// that unwritten-key path directly.
+    static func loadClosePopupAfterPaste() -> Bool {
+        guard let raw = UserDefaults.standard.object(forKey: "closePopupAfterPaste") as? Bool else {
+            return true
+        }
+        return raw
     }
 
     private static func loadPopupFontSize() -> Double {
@@ -934,6 +1004,8 @@ public class SettingsManager: ObservableObject {
         captureRichText = true
         maxItemBytes = Self.defaultMaxItemBytes
         popupScreenPosition = .mouse
+        popupTargetDisplay = .mouseDisplay
+        closePopupAfterPaste = true
         popupFontSize = Self.defaultPopupFontSize
         popupIconSize = Self.defaultPopupIconSize
         ignoredBundleIdentifiers = ClipboardItem.defaultIgnoredBundleIdentifiers

@@ -180,6 +180,20 @@ enum SettingsSearchIndex {
             keywords: ["corner", "mouse", "screen", "location"]
         ),
         SettingsSearchEntry(
+            id: "general.targetDisplay",
+            pane: .general,
+            title: { L(.targetDisplayLabel) },
+            englishTitle: "Show popup on",
+            keywords: ["monitor", "display", "screen", "multi"]
+        ),
+        SettingsSearchEntry(
+            id: "general.closeAfterPaste",
+            pane: .general,
+            title: { L(.closeAfterPasteLabel) },
+            englishTitle: "Close popup after pasting",
+            keywords: ["close", "stay open", "dismiss", "paste"]
+        ),
+        SettingsSearchEntry(
             id: "general.fuzzySearch",
             pane: .general,
             title: { L(.fuzzySearchLabel) },

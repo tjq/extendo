@@ -595,6 +595,59 @@ final class SettingsManagerTests: XCTestCase {
         XCTAssertFalse(sut.autoPasteEnabled)
     }
 
+    // MARK: - Close popup after pasting
+
+    /// Defaults to *true*: the popup has always dismissed itself on paste, so
+    /// a key that was never written has to keep meaning "close", which
+    /// `UserDefaults.bool(forKey:)` alone would get backwards.
+    func testClosePopupAfterPasteDefaultsToTrue() {
+        XCTAssertTrue(sut.closePopupAfterPaste)
+    }
+
+    func testClosePopupAfterPastePersists() {
+        sut.closePopupAfterPaste = false
+
+        XCTAssertFalse(sut.closePopupAfterPaste)
+        XCTAssertEqual(UserDefaults.standard.object(forKey: "closePopupAfterPaste") as? Bool, false)
+    }
+
+    func testClosePopupAfterPasteUnwrittenKeyLoadsAsTrue() {
+        UserDefaults.standard.removeObject(forKey: "closePopupAfterPaste")
+
+        XCTAssertTrue(SettingsManager.loadClosePopupAfterPaste())
+    }
+
+    func testResetRestoresClosePopupAfterPaste() {
+        sut.closePopupAfterPaste = false
+        sut.resetToDefaults()
+        XCTAssertTrue(sut.closePopupAfterPaste)
+    }
+
+    // MARK: - Popup target display
+
+    func testDefaultPopupTargetDisplayIsMouseDisplay() {
+        XCTAssertEqual(sut.popupTargetDisplay, .mouseDisplay)
+    }
+
+    func testPopupTargetDisplayPersistsAndRoundTrips() {
+        sut.popupTargetDisplay = .activeAppDisplay
+
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "popupTargetDisplay"), "activeAppDisplay")
+        XCTAssertEqual(SettingsManager.loadPopupTargetDisplay(), .activeAppDisplay)
+    }
+
+    func testPopupTargetDisplayCorruptRawValueFallsBackToMouseDisplay() {
+        UserDefaults.standard.set("not-a-real-display", forKey: "popupTargetDisplay")
+
+        XCTAssertEqual(SettingsManager.loadPopupTargetDisplay(), .mouseDisplay)
+    }
+
+    func testResetRestoresMouseTargetDisplay() {
+        sut.popupTargetDisplay = .activeAppDisplay
+        sut.resetToDefaults()
+        XCTAssertEqual(sut.popupTargetDisplay, .mouseDisplay)
+    }
+
     // MARK: - Plain-text-by-default setting
 
     func testPlainTextByDefaultDefaultsToFalse() {

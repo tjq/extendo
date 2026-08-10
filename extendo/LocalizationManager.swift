@@ -140,6 +140,11 @@ enum LocalizedString: String, CaseIterable {
     case popupPositionBottomLeft
     case popupPositionBottomRight
 
+    // Popup target display
+    case targetDisplayLabel
+    case targetDisplayMouse
+    case targetDisplayActiveApp
+
     // Settings panes
     case paneGeneral
     case paneShortcuts
@@ -206,6 +211,8 @@ enum LocalizedString: String, CaseIterable {
     case stripTrackingLabel
     case fuzzySearchLabel
     case fuzzySearchCaption
+    case closeAfterPasteLabel
+    case closeAfterPasteCaption
 }
 
 struct LocaleInfo: Hashable {
@@ -341,6 +348,9 @@ class LocalizationManager {
                 .popupPositionTopRight: "Top right",
                 .popupPositionBottomLeft: "Bottom left",
                 .popupPositionBottomRight: "Bottom right",
+                .targetDisplayLabel: "Show popup on",
+                .targetDisplayMouse: "Display with pointer",
+                .targetDisplayActiveApp: "Display with active app",
                 .paneGeneral: "General",
                 .paneShortcuts: "Shortcuts",
                 .paneSync: "Sync",
@@ -394,7 +404,9 @@ class LocalizationManager {
                 .stripTrackingLabel: "Remove tracking parameters from links",
                 .fuzzySearchLabel: "Fuzzy search in popup",
                 .fuzzySearchCaption: "Match scattered letters, not just exact text.",
-                .plainTextHotkeyLabel: "Paste latest as plain text"
+                .plainTextHotkeyLabel: "Paste latest as plain text",
+                .closeAfterPasteLabel: "Close popup after pasting",
+                .closeAfterPasteCaption: "Turn off to keep the popup open and paste several items in a row."
             ],
 
             // Spanish
