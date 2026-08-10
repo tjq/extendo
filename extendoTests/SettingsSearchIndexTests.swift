@@ -44,7 +44,9 @@ final class SettingsSearchIndexTests: XCTestCase {
         // Raised 42->43 for general.plainTextHotkey — see Tier 2 task-5-report.md.
         // Raised 43->45 for general.closeAfterPaste / general.targetDisplay —
         // see Tier 3 task-1-report.md.
-        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 45)
+        // Raised 45->48 for appearance.titleLines / appearance.timestamps /
+        // appearance.hintChips — see Tier 3 task-2-report.md.
+        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 48)
     }
 }
 #endif // os(macOS)

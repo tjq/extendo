@@ -716,6 +716,47 @@ struct AppearancePane: View {
                     .settingsSearchAnchor("appearance.sourceIcons")
 
                     VStack(alignment: .leading, spacing: 4) {
+                        Picker(L(.appearanceTitleLines), selection: Binding(
+                            get: { settingsManager.popupTitleLineLimit },
+                            set: { settingsManager.popupTitleLineLimit = $0 }
+                        )) {
+                            ForEach(
+                                SettingsManager.minPopupTitleLineLimit...SettingsManager.maxPopupTitleLineLimit,
+                                id: \.self
+                            ) { lines in
+                                Text("\(lines)").tag(lines)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        Text(L(.appearanceTitleLinesHint))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .settingsSearchAnchor("appearance.titleLines")
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(L(.appearanceShowTimestamps), isOn: Binding(
+                            get: { settingsManager.popupShowsTimestamps },
+                            set: { settingsManager.popupShowsTimestamps = $0 }
+                        ))
+                        Text(L(.appearanceShowTimestampsHint))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .settingsSearchAnchor("appearance.timestamps")
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(L(.appearanceShowHintChips), isOn: Binding(
+                            get: { settingsManager.popupShowsHintChips },
+                            set: { settingsManager.popupShowsHintChips = $0 }
+                        ))
+                        Text(L(.appearanceShowHintChipsHint))
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .settingsSearchAnchor("appearance.hintChips")
+
+                    VStack(alignment: .leading, spacing: 4) {
                         sizeStepper(
                             label: L(.appearanceTextSize),
                             value: Binding(
@@ -871,9 +912,14 @@ struct AppearancePreview: View {
 
             Divider()
 
-            previewRow(icon: "pin.fill", text: "https://github.com/openai/whisper", selected: true)
-            previewRow(icon: "text.alignleft", text: "func calculateTotal(_ items: [Item])", selected: false)
-            previewRow(icon: "text.alignleft", text: "Meeting notes: Q4 planning", selected: false)
+            ForEach(Self.rows) { row in
+                previewRow(row)
+            }
+
+            if theme.showsHintChips {
+                Divider()
+                footer
+            }
         }
         .padding(.bottom, 4)
         .frame(width: 320)
@@ -886,24 +932,91 @@ struct AppearancePreview: View {
         .environment(\.colorScheme, theme.forcedColorScheme ?? systemColorScheme)
     }
 
-    private func previewRow(icon: String, text: String, selected: Bool) -> some View {
+    private struct PreviewRow: Identifiable {
+        let id: Int
+        let icon: String
+        let text: String
+        let source: String
+        let stats: String
+        let age: String
+        let selected: Bool
+    }
+
+    /// The middle row is deliberately long enough to wrap past one line, so
+    /// changing "Preview lines" visibly changes the preview.
+    private static let rows: [PreviewRow] = [
+        PreviewRow(
+            id: 0, icon: "pin.fill", text: "https://github.com/openai/whisper",
+            source: "Safari", stats: "33 chars", age: "2m ago", selected: true
+        ),
+        PreviewRow(
+            id: 1, icon: "text.alignleft",
+            text: "func calculateTotal(_ items: [Item]) -> Decimal {\n    items.reduce(0) { $0 + $1.price }\n}",
+            source: "Xcode", stats: "14 words", age: "1h ago", selected: false
+        ),
+        PreviewRow(
+            id: 2, icon: "text.alignleft", text: "Meeting notes: Q4 planning",
+            source: "Notes", stats: "4 words", age: "1d ago", selected: false
+        ),
+    ]
+
+    private func previewRow(_ row: PreviewRow) -> some View {
         let isDark = (theme.forcedColorScheme ?? systemColorScheme) == .dark
-        return HStack(spacing: 8) {
+        // Assembled through the same helper the real row uses, so the
+        // timestamp toggle drops the same component here and an empty result
+        // collapses the line the same way.
+        let meta = PopupItemMeta.metaLine(
+            [row.source, row.stats] + (theme.showsTimestamps ? [row.age] : [])
+        )
+        // Single-line mode flattens newlines exactly like `ClipboardItemRow`.
+        let text = theme.titleLineLimit > 1
+            ? row.text
+            : row.text.replacingOccurrences(of: "\n", with: " ")
+        return HStack(alignment: .top, spacing: 8) {
             if theme.showsSourceIcons {
-                Image(systemName: icon)
+                Image(systemName: row.icon)
                     .font(.system(size: theme.iconSize * 0.5))
-                    .foregroundColor(selected ? .accentColor : .secondary)
+                    .foregroundColor(row.selected ? .accentColor : .secondary)
                     .frame(width: theme.iconSize * 0.7)
             }
-            Text(text)
-                .font(.system(size: theme.itemFontSize))
-                .foregroundColor(theme.resolvedTextColor(isSelected: selected, isDarkAppearance: isDark))
-                .lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text)
+                    .font(.system(size: theme.itemFontSize))
+                    .foregroundColor(theme.resolvedTextColor(isSelected: row.selected, isDarkAppearance: isDark))
+                    .lineLimit(theme.titleLineLimit)
+                if !meta.isEmpty {
+                    Text(meta)
+                        .font(.system(size: theme.metaFontSize, design: .monospaced))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+            }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
-        .background(selected ? theme.selectionColor : Color.clear)
+        .background(row.selected ? theme.selectionColor : Color.clear)
+    }
+
+    /// Mirrors the popup's hint row — including its fit discipline. The
+    /// preview is a fixed 320pt wide and `HintChip` is `.fixedSize`, so an
+    /// unguarded row would overflow and be clipped on both edges in a longer
+    /// locale, exactly as the real footer used to.
+    private var footer: some View {
+        ViewThatFits(in: .horizontal) {
+            hintRow(showsLabels: true)
+            hintRow(showsLabels: false)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+    }
+
+    private func hintRow(showsLabels: Bool) -> some View {
+        HStack(spacing: 10) {
+            HintChip(symbol: "↑↓", text: showsLabels ? L(.toNavigate) : nil)
+            HintChip(symbol: "↵", text: showsLabels ? L(.toSelect) : nil)
+            Spacer(minLength: 0)
+        }
     }
 }
 

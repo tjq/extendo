@@ -146,8 +146,12 @@ struct ClipboardPopupView: View {
     // MARK: - Footer bar (keyboard hints + count/page indicator)
 
     /// Keyboard hints, most important first. The footer sheds them from the
-    /// end when the full set won't fit.
+    /// end when the full set won't fit. Empty when Appearance > "Show keyboard
+    /// hints" is off — the footer keeps its count and pager either way, and
+    /// every `ViewThatFits` candidate degenerates to that same bare row, so
+    /// the fit chain stays valid rather than needing a second shape.
     private var footerHints: [PopupHint] {
+        guard theme.showsHintChips else { return [] }
         var hints: [PopupHint] = [
             PopupHint(id: "navigate", symbol: "↑↓", text: L(.toNavigate)),
             PopupHint(id: "select", symbol: "↵", text: L(.toSelect)),
@@ -476,7 +480,7 @@ struct ClipboardItemRow: View {
                     .font(.system(size: theme.metaFontSize))
                 Text(titleText)
                     .font(.system(size: theme.itemFontSize, weight: .medium))
-                    .lineLimit(1)
+                    .lineLimit(theme.titleLineLimit)
             }
             .foregroundColor(.accentColor)
         } else if item.kind == .richText,
@@ -484,35 +488,59 @@ struct ClipboardItemRow: View {
                   let attributed = item.loadAttributedPreview(from: blobDirectory) {
             Text(attributed)
                 .font(.system(size: theme.itemFontSize))
-                .lineLimit(1)
+                .lineLimit(theme.titleLineLimit)
         } else {
             Text(titleText)
                 .font(.system(size: theme.itemFontSize, weight: .medium))
                 .foregroundColor(itemTextColor)
-                .lineLimit(1)
+                .lineLimit(theme.titleLineLimit)
         }
     }
+
+    /// Roughly one 400pt-wide line's worth of characters. The preview is
+    /// truncated before it ever reaches `Text` so a multi-megabyte paste
+    /// doesn't get laid out just to be clipped.
+    private static let charactersPerTitleLine = 110
 
     private var titleText: String {
         switch item.kind {
         case .image:
             return "Image"
         default:
-            return truncate(item.displayText, max: 110)
+            // Both the character budget and the newline handling follow the
+            // line limit: at 1 line, newlines flatten to spaces (the classic
+            // one-line preview); above it they're kept, so a copied snippet
+            // shows as the snippet rather than one long wrapped run.
+            return truncate(
+                item.displayText,
+                max: Self.charactersPerTitleLine * theme.titleLineLimit,
+                keepingNewlines: theme.titleLineLimit > 1
+            )
         }
     }
 
+    /// Collapses to nothing — rather than rendering an empty line — when
+    /// there's nothing to say, so turning timestamps off tightens the rows of
+    /// items that had only a timestamp to show. The pin marker lives here
+    /// too, so a pinned item keeps the line either way.
+    ///
+    /// `metaText` is read exactly once: it stats the file for `.file` items,
+    /// and rows re-render on every selection move.
+    @ViewBuilder
     private var metaLine: some View {
-        HStack(spacing: 4) {
-            if item.isPinned {
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 8))
-                    .foregroundColor(.accentColor)
+        let text = metaText
+        if item.isPinned || !text.isEmpty {
+            HStack(spacing: 4) {
+                if item.isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 8))
+                        .foregroundColor(.accentColor)
+                }
+                Text(text)
+                    .font(.system(size: theme.metaFontSize, design: .monospaced))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
             }
-            Text(metaText)
-                .font(.system(size: theme.metaFontSize, design: .monospaced))
-                .foregroundColor(.secondary)
-                .lineLimit(1)
         }
     }
 
@@ -549,8 +577,10 @@ struct ClipboardItemRow: View {
         case .other:
             break
         }
-        parts.append(PopupItemMeta.relativeTimeLabel(from: item.createdAt))
-        return parts.joined(separator: "  ")
+        if theme.showsTimestamps {
+            parts.append(PopupItemMeta.relativeTimeLabel(from: item.createdAt))
+        }
+        return PopupItemMeta.metaLine(parts)
     }
 
     private var imageFormatLabel: String? {
@@ -656,9 +686,11 @@ struct ClipboardItemRow: View {
         return Color.clear
     }
 
-    private func truncate(_ text: String, max: Int) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "\n", with: " ")
+    private func truncate(_ text: String, max: Int, keepingNewlines: Bool = false) -> String {
+        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !keepingNewlines {
+            trimmed = trimmed.replacingOccurrences(of: "\n", with: " ")
+        }
         if trimmed.count > max {
             return String(trimmed.prefix(max)) + "…"
         }

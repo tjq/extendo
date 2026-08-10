@@ -144,6 +144,16 @@ struct PopupTheme: Equatable {
     let showsRichText: Bool
     /// When false, rows drop their leading source-app icon for a denser list.
     let showsSourceIcons: Bool
+    /// When false, rows drop the "2m ago" component of their meta line (and
+    /// the whole line when nothing else is left in it).
+    let showsTimestamps: Bool
+    /// When false, the footer hides its keyboard-hint chips. The item count
+    /// and page controls are unaffected.
+    let showsHintChips: Bool
+    /// Lines of preview text a row's title may occupy, clamped to
+    /// `SettingsManager.min/maxPopupTitleLineLimit` — 0 would hide the title
+    /// entirely and an unbounded value would let one row swallow the popup.
+    let titleLineLimit: Int
     /// Point size for item titles (and the search field).
     let itemFontSize: CGFloat
     /// Square edge of a row's leading source-app icon.
@@ -165,12 +175,21 @@ struct PopupTheme: Equatable {
         textColorHex: String? = nil,
         showsRichText: Bool = true,
         showsSourceIcons: Bool = true,
+        showsTimestamps: Bool = true,
+        showsHintChips: Bool = true,
+        titleLineLimit: Int = SettingsManager.defaultPopupTitleLineLimit,
         itemFontSize: CGFloat = CGFloat(SettingsManager.defaultPopupFontSize),
         iconSize: CGFloat = CGFloat(SettingsManager.defaultPopupIconSize)
     ) {
         self.preset = preset
         self.itemFontSize = itemFontSize
         self.iconSize = iconSize
+        self.showsTimestamps = showsTimestamps
+        self.showsHintChips = showsHintChips
+        self.titleLineLimit = max(
+            SettingsManager.minPopupTitleLineLimit,
+            min(SettingsManager.maxPopupTitleLineLimit, titleLineLimit)
+        )
         let customRGBA = RGBA(hex: customColorHex)
             ?? RGBA(hex: SettingsManager.defaultPopupCustomColorHex)!
         self.customColor = Color(.sRGB, red: customRGBA.r, green: customRGBA.g, blue: customRGBA.b, opacity: 1)
@@ -217,6 +236,9 @@ struct PopupTheme: Equatable {
             textColorHex: settings.popupTextColorHex,
             showsRichText: settings.popupShowsRichText,
             showsSourceIcons: settings.popupShowsSourceIcons,
+            showsTimestamps: settings.popupShowsTimestamps,
+            showsHintChips: settings.popupShowsHintChips,
+            titleLineLimit: settings.popupTitleLineLimit,
             itemFontSize: CGFloat(settings.popupFontSize),
             iconSize: CGFloat(settings.popupIconSize)
         )

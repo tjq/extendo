@@ -648,6 +648,95 @@ final class SettingsManagerTests: XCTestCase {
         XCTAssertEqual(sut.popupTargetDisplay, .mouseDisplay)
     }
 
+    // MARK: - Popup content knobs (title lines, timestamps, hint chips)
+
+    func testPopupTitleLineLimitDefaultsToOne() {
+        XCTAssertEqual(sut.popupTitleLineLimit, 1)
+    }
+
+    func testPopupTitleLineLimitPersists() {
+        sut.popupTitleLineLimit = 3
+
+        XCTAssertEqual(sut.popupTitleLineLimit, 3)
+        XCTAssertEqual(UserDefaults.standard.object(forKey: "popupTitleLineLimit") as? Int, 3)
+    }
+
+    func testPopupTitleLineLimitClampsOutOfRangeWrites() {
+        sut.popupTitleLineLimit = 99
+        XCTAssertEqual(sut.popupTitleLineLimit, SettingsManager.maxPopupTitleLineLimit)
+
+        sut.popupTitleLineLimit = 0
+        XCTAssertEqual(sut.popupTitleLineLimit, SettingsManager.minPopupTitleLineLimit)
+    }
+
+    /// A corrupt or hand-edited defaults value must not be able to make rows
+    /// arbitrarily tall (or zero-height).
+    func testPopupTitleLineLimitClampsOnLoad() {
+        UserDefaults.standard.set(42, forKey: "popupTitleLineLimit")
+        XCTAssertEqual(SettingsManager.loadPopupTitleLineLimit(), SettingsManager.maxPopupTitleLineLimit)
+
+        UserDefaults.standard.set(-1, forKey: "popupTitleLineLimit")
+        XCTAssertEqual(SettingsManager.loadPopupTitleLineLimit(), SettingsManager.minPopupTitleLineLimit)
+
+        UserDefaults.standard.removeObject(forKey: "popupTitleLineLimit")
+        XCTAssertEqual(SettingsManager.loadPopupTitleLineLimit(), SettingsManager.defaultPopupTitleLineLimit)
+    }
+
+    func testResetRestoresPopupTitleLineLimit() {
+        sut.popupTitleLineLimit = 3
+        sut.resetToDefaults()
+        XCTAssertEqual(sut.popupTitleLineLimit, SettingsManager.defaultPopupTitleLineLimit)
+    }
+
+    func testPopupShowsTimestampsDefaultsToTrue() {
+        XCTAssertTrue(sut.popupShowsTimestamps)
+    }
+
+    func testPopupShowsTimestampsPersists() {
+        sut.popupShowsTimestamps = false
+
+        XCTAssertFalse(sut.popupShowsTimestamps)
+        XCTAssertEqual(UserDefaults.standard.object(forKey: "popupShowsTimestamps") as? Bool, false)
+    }
+
+    /// Defaults to *on*, so an unwritten key can't be read with
+    /// `UserDefaults.bool(forKey:)` — that would silently strip timestamps
+    /// from every existing install on first launch.
+    func testPopupShowsTimestampsUnwrittenKeyLoadsAsTrue() {
+        UserDefaults.standard.removeObject(forKey: "popupShowsTimestamps")
+
+        XCTAssertTrue(SettingsManager.loadPopupShowsTimestamps())
+    }
+
+    func testResetRestoresPopupShowsTimestamps() {
+        sut.popupShowsTimestamps = false
+        sut.resetToDefaults()
+        XCTAssertTrue(sut.popupShowsTimestamps)
+    }
+
+    func testPopupShowsHintChipsDefaultsToTrue() {
+        XCTAssertTrue(sut.popupShowsHintChips)
+    }
+
+    func testPopupShowsHintChipsPersists() {
+        sut.popupShowsHintChips = false
+
+        XCTAssertFalse(sut.popupShowsHintChips)
+        XCTAssertEqual(UserDefaults.standard.object(forKey: "popupShowsHintChips") as? Bool, false)
+    }
+
+    func testPopupShowsHintChipsUnwrittenKeyLoadsAsTrue() {
+        UserDefaults.standard.removeObject(forKey: "popupShowsHintChips")
+
+        XCTAssertTrue(SettingsManager.loadPopupShowsHintChips())
+    }
+
+    func testResetRestoresPopupShowsHintChips() {
+        sut.popupShowsHintChips = false
+        sut.resetToDefaults()
+        XCTAssertTrue(sut.popupShowsHintChips)
+    }
+
     // MARK: - Plain-text-by-default setting
 
     func testPlainTextByDefaultDefaultsToFalse() {

@@ -78,6 +78,19 @@ enum PopupItemMeta {
         return formatter.localizedString(for: date, relativeTo: now)
     }
 
+    // MARK: - Meta line assembly
+
+    /// Joins a row's meta components, dropping blanks so a suppressed part
+    /// (e.g. the timestamp, with "Show timestamps" off) can't leave a double
+    /// separator behind. An empty result means the row has no meta line to
+    /// show and should collapse it rather than render an empty one.
+    static func metaLine(_ parts: [String]) -> String {
+        parts
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "  ")
+    }
+
     // MARK: - Day grouping
 
     /// Grouping key for date section headers: midnight of the item's day.

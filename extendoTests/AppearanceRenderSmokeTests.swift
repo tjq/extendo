@@ -29,6 +29,20 @@ final class AppearanceRenderSmokeTests: XCTestCase {
             // …while in automatic mode an opaque highlight matching the
             // semantic text color flips the selected row's text.
             ("contrast-selected-flip", theme(.highContrastDark, highlightHex: "#FFFFFFFF")),
+            // Content knobs, at both extremes — the preview has to mirror
+            // them or the settings pane lies about what the popup will do.
+            // On a solid preset: the material presets render as SwiftUI's
+            // unsupported-view placeholder offscreen, which would sit right
+            // on top of the thing these cases exist to show.
+            ("content-lines-3", theme(.highContrastDark, titleLineLimit: 3)),
+            ("content-no-timestamps", theme(.highContrastDark, showsTimestamps: false)),
+            ("content-no-hint-chips", theme(.highContrastDark, showsHintChips: false)),
+            ("content-minimal", theme(
+                .highContrastDark, showsTimestamps: false, showsHintChips: false, titleLineLimit: 1
+            )),
+            ("content-maximal", theme(
+                .highContrastDark, showsTimestamps: true, showsHintChips: true, titleLineLimit: 3
+            )),
         ]
         for (name, t) in cases {
             try render(theme: t, filename: "\(name).png")
@@ -87,8 +101,11 @@ final class AppearanceRenderSmokeTests: XCTestCase {
         let hosting = NSHostingView(
             rootView: AppearancePane().environmentObject(SettingsHighlightState())
         )
+        // Tall enough to hold the whole pane in one frame — the render is only
+        // useful as a layout check for rows that are actually in it, and the
+        // pane has outgrown the window size this test started with.
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 490, height: 620),
+            contentRect: NSRect(x: 0, y: 0, width: 490, height: 1150),
             styleMask: [.titled],
             backing: .buffered,
             defer: false
@@ -149,14 +166,20 @@ final class AppearanceRenderSmokeTests: XCTestCase {
         hex: String = SettingsManager.defaultPopupCustomColorHex,
         rounded: Bool = true,
         highlightHex: String? = nil,
-        textHex: String? = nil
+        textHex: String? = nil,
+        showsTimestamps: Bool = true,
+        showsHintChips: Bool = true,
+        titleLineLimit: Int = SettingsManager.defaultPopupTitleLineLimit
     ) -> PopupTheme {
         PopupTheme(
             preset: preset,
             customColorHex: hex,
             rounded: rounded,
             highlightColorHex: highlightHex,
-            textColorHex: textHex
+            textColorHex: textHex,
+            showsTimestamps: showsTimestamps,
+            showsHintChips: showsHintChips,
+            titleLineLimit: titleLineLimit
         )
     }
 

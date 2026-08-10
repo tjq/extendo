@@ -104,6 +104,158 @@ final class MenuBarPopupRenderSmokeTests: XCTestCase {
         try renderPNG(view, named: "popup-no-icons.png", key: "NO_ICONS_POPUP_SMOKE")
     }
 
+    /// The tall extreme of the Appearance content knobs: 3 preview lines at
+    /// the maximum page size (20 items), hint chips and timestamps on. Rows
+    /// grow vertically, which is the safe axis for the fixed-width popup —
+    /// this render is the proof that nothing gets clipped horizontally on the
+    /// way (wrapped title text must stay inside the row, and the footer must
+    /// still fit around the pager).
+    func testRenderPopupAtMaxTitleLinesAndPageSize() throws {
+        let settings = SettingsManager.shared
+        let original = settings.popupTitleLineLimit
+        defer { settings.popupTitleLineLimit = original }
+        settings.popupTitleLineLimit = SettingsManager.maxPopupTitleLineLimit
+
+        let now = Date()
+        let items = (0..<SettingsManager.maxPopupPageSize).map { i in
+            item(
+                "row \(i) — StorageClass, ingress, TLS, and backups before it can host anything, which is a long enough preview to need every one of the three lines this setting allows\nfunc calculateTotal(_ items: [Item]) -> Decimal {\n    items.reduce(0) { $0 + $1.price }\n}",
+                createdAt: now.addingTimeInterval(-Double(i) * 300),
+                pinned: i == 0,
+                source: i.isMultiple(of: 2) ? "com.apple.Safari" : "com.googlecode.iterm2"
+            )
+        }
+
+        let view = ClipboardPopupView(
+            items: items,
+            selectedIndex: 1,
+            searchQuery: "",
+            blobDirectory: nil,
+            onSearchChange: { _ in },
+            onSelect: { _ in },
+            onTogglePin: { _ in },
+            currentPage: 0,
+            pageCount: 3,
+            totalItemCount: 60,
+            onPageChange: { _ in },
+            // Deliberately generous so the whole page renders instead of
+            // scrolling — a clipped row would otherwise hide behind the
+            // ScrollView rather than show up in the PNG.
+            maxListHeight: 4000
+        )
+        .padding(16)
+
+        try renderPNG(view, named: "popup-lines3-maxpage.png", key: "LINES3_MAXPAGE_SMOKE")
+    }
+
+    /// The short extreme: one preview line, timestamps off and hint chips off.
+    /// The meta line collapses on rows that have nothing left to say, and the
+    /// footer keeps its count and pager without the chips.
+    func testRenderPopupWithTimestampsAndHintChipsHidden() throws {
+        let settings = SettingsManager.shared
+        let original = (settings.popupShowsTimestamps, settings.popupShowsHintChips, settings.popupTitleLineLimit)
+        defer {
+            settings.popupShowsTimestamps = original.0
+            settings.popupShowsHintChips = original.1
+            settings.popupTitleLineLimit = original.2
+        }
+        settings.popupShowsTimestamps = false
+        settings.popupShowsHintChips = false
+        settings.popupTitleLineLimit = 1
+
+        let now = Date()
+        let items: [ClipboardItem] = [
+            item("shipping address: 415 Mission St, Suite 4200", createdAt: now, pinned: true),
+            item("notarized", createdAt: now, source: "com.googlecode.iterm2"),
+            item("brew install --cask claude-code", createdAt: now.addingTimeInterval(-18 * 3600)),
+        ]
+
+        let view = ClipboardPopupView(
+            items: items,
+            selectedIndex: 0,
+            searchQuery: "",
+            blobDirectory: nil,
+            onSearchChange: { _ in },
+            onSelect: { _ in },
+            onTogglePin: { _ in },
+            currentPage: 0,
+            pageCount: 2,
+            totalItemCount: 6,
+            onPageChange: { _ in }
+        )
+        .padding(16)
+
+        try renderPNG(view, named: "popup-no-timestamps-no-hints.png", key: "NO_TIMESTAMPS_HINTS_SMOKE")
+    }
+
+    /// Rows are the popup's unit of height and nothing downstream assumes a
+    /// fixed one — `PopupPagination` is pure index math and the panel's height
+    /// allowance is screen-derived — so raising the line limit has to actually
+    /// make the popup taller rather than clip inside a fixed row.
+    func testTitleLineLimitGrowsRowHeight() {
+        let settings = SettingsManager.shared
+        let original = settings.popupTitleLineLimit
+        defer { settings.popupTitleLineLimit = original }
+
+        let now = Date()
+        let long = "StorageClass, ingress, TLS, and backups before it can host anything, which is comfortably more text than one line of a 400pt popup can show"
+        func fittingHeight(lines: Int) -> CGFloat {
+            settings.popupTitleLineLimit = lines
+            let items = (0..<5).map { item("\($0) \(long)", createdAt: now, source: "com.apple.Safari") }
+            let view = ClipboardPopupView(
+                items: items,
+                selectedIndex: 0,
+                searchQuery: "",
+                blobDirectory: nil,
+                onSearchChange: { _ in },
+                onSelect: { _ in },
+                onTogglePin: { _ in },
+                maxListHeight: 4000
+            )
+            return NSHostingView(rootView: view).fittingSize.height
+        }
+
+        let one = fittingHeight(lines: 1)
+        let three = fittingHeight(lines: 3)
+        XCTAssertGreaterThan(three, one + 5 * 20, "3-line rows should add roughly two lines of height per row")
+    }
+
+    /// Hiding the hint chips must not take the item count or pager with them —
+    /// they're state, not a tutorial.
+    func testHidingHintChipsKeepsCountAndPager() {
+        let settings = SettingsManager.shared
+        let original = settings.popupShowsHintChips
+        defer { settings.popupShowsHintChips = original }
+
+        let now = Date()
+        let items = (0..<3).map { item("row \($0)", createdAt: now) }
+        func fittingHeight() -> CGFloat {
+            let view = ClipboardPopupView(
+                items: items,
+                selectedIndex: 0,
+                searchQuery: "",
+                blobDirectory: nil,
+                onSearchChange: { _ in },
+                onSelect: { _ in },
+                onTogglePin: { _ in },
+                currentPage: 0,
+                pageCount: 2,
+                totalItemCount: 6,
+                onPageChange: { _ in }
+            )
+            return NSHostingView(rootView: view).fittingSize.height
+        }
+
+        settings.popupShowsHintChips = true
+        let withChips = fittingHeight()
+        settings.popupShowsHintChips = false
+        let withoutChips = fittingHeight()
+
+        // The footer survives (it still carries the count and the pager), so
+        // the popup keeps essentially the same height rather than losing a row.
+        XCTAssertEqual(withoutChips, withChips, accuracy: 4)
+    }
+
     /// A full page must fit without internal scrolling. The list's height cap
     /// used to be a fixed 360pt, which forced a default page (10 items) to
     /// scroll; now the cap is screen-derived and the popup grows instead.

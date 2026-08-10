@@ -81,6 +81,24 @@ final class PopupItemMetaTests: XCTestCase {
         XCTAssertFalse(label.isEmpty)
     }
 
+    // MARK: - Meta line assembly
+
+    func testMetaLineJoinsPartsWithDoubleSpace() {
+        XCTAssertEqual(PopupItemMeta.metaLine(["Safari", "12 words", "2m ago"]), "Safari  12 words  2m ago")
+    }
+
+    /// Dropping the timestamp (or any other part) must not leave a dangling
+    /// separator behind.
+    func testMetaLineDropsBlankParts() {
+        XCTAssertEqual(PopupItemMeta.metaLine(["Safari", "", "  ", "12 words"]), "Safari  12 words")
+    }
+
+    /// Empty means "collapse the meta line" for the row that calls this.
+    func testMetaLineIsEmptyWhenNothingSurvives() {
+        XCTAssertTrue(PopupItemMeta.metaLine([]).isEmpty)
+        XCTAssertTrue(PopupItemMeta.metaLine(["", "   "]).isEmpty)
+    }
+
     // MARK: - Day grouping
 
     func testDayKeyGroupsSameDayTogether() {

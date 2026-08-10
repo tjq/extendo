@@ -292,6 +292,69 @@ final class PopupThemeTests: XCTestCase {
         XCTAssertTrue(PopupTheme.current().showsSourceIcons)
     }
 
+    // MARK: - Popup content knobs
+
+    func testContentKnobDefaults() {
+        let theme = makeTheme(.system)
+        XCTAssertEqual(theme.titleLineLimit, SettingsManager.defaultPopupTitleLineLimit)
+        XCTAssertTrue(theme.showsTimestamps)
+        XCTAssertTrue(theme.showsHintChips)
+    }
+
+    func testContentKnobsCanBeDisabled() {
+        let theme = PopupTheme(
+            preset: .system,
+            customColorHex: SettingsManager.defaultPopupCustomColorHex,
+            showsTimestamps: false,
+            showsHintChips: false,
+            titleLineLimit: 3
+        )
+        XCTAssertFalse(theme.showsTimestamps)
+        XCTAssertFalse(theme.showsHintChips)
+        XCTAssertEqual(theme.titleLineLimit, 3)
+    }
+
+    /// `.lineLimit(0)` hides the title outright and a huge limit would let one
+    /// row swallow the popup — the theme clamps whatever it's handed.
+    func testTitleLineLimitIsClampedByTheTheme() {
+        func limit(_ value: Int) -> Int {
+            PopupTheme(
+                preset: .system,
+                customColorHex: SettingsManager.defaultPopupCustomColorHex,
+                titleLineLimit: value
+            ).titleLineLimit
+        }
+        XCTAssertEqual(limit(0), SettingsManager.minPopupTitleLineLimit)
+        XCTAssertEqual(limit(-5), SettingsManager.minPopupTitleLineLimit)
+        XCTAssertEqual(limit(99), SettingsManager.maxPopupTitleLineLimit)
+    }
+
+    func testCurrentThemeReflectsContentSettings() {
+        let settings = SettingsManager.shared
+        let original = (settings.popupShowsTimestamps, settings.popupShowsHintChips, settings.popupTitleLineLimit)
+        defer {
+            settings.popupShowsTimestamps = original.0
+            settings.popupShowsHintChips = original.1
+            settings.popupTitleLineLimit = original.2
+        }
+
+        settings.popupShowsTimestamps = false
+        settings.popupShowsHintChips = false
+        settings.popupTitleLineLimit = 3
+        var theme = PopupTheme.current()
+        XCTAssertFalse(theme.showsTimestamps)
+        XCTAssertFalse(theme.showsHintChips)
+        XCTAssertEqual(theme.titleLineLimit, 3)
+
+        settings.popupShowsTimestamps = true
+        settings.popupShowsHintChips = true
+        settings.popupTitleLineLimit = 1
+        theme = PopupTheme.current()
+        XCTAssertTrue(theme.showsTimestamps)
+        XCTAssertTrue(theme.showsHintChips)
+        XCTAssertEqual(theme.titleLineLimit, 1)
+    }
+
     private func makeTheme(
         _ preset: PopupThemePreset,
         hex: String = SettingsManager.defaultPopupCustomColorHex,

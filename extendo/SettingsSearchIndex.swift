@@ -267,6 +267,27 @@ enum SettingsSearchIndex {
             keywords: ["app icon", "row", "compact"]
         ),
         SettingsSearchEntry(
+            id: "appearance.titleLines",
+            pane: .appearance,
+            title: { L(.appearanceTitleLines) },
+            englishTitle: "Preview lines",
+            keywords: ["lines", "preview", "wrap", "row height"]
+        ),
+        SettingsSearchEntry(
+            id: "appearance.timestamps",
+            pane: .appearance,
+            title: { L(.appearanceShowTimestamps) },
+            englishTitle: "Show timestamps",
+            keywords: ["time", "ago", "date", "meta"]
+        ),
+        SettingsSearchEntry(
+            id: "appearance.hintChips",
+            pane: .appearance,
+            title: { L(.appearanceShowHintChips) },
+            englishTitle: "Show keyboard hints",
+            keywords: ["hints", "footer", "shortcuts", "chips"]
+        ),
+        SettingsSearchEntry(
             id: "appearance.fontSize",
             pane: .appearance,
             title: { L(.appearanceTextSize) },

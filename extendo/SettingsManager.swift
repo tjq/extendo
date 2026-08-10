@@ -194,6 +194,9 @@ public class SettingsManager: ObservableObject {
     private let popupTextColorHexKey = "popupTextColorHex"
     private let popupShowsRichTextKey = "popupShowsRichText"
     private let popupShowsSourceIconsKey = "popupShowsSourceIcons"
+    private let popupTitleLineLimitKey = "popupTitleLineLimit"
+    private let popupShowsTimestampsKey = "popupShowsTimestamps"
+    private let popupShowsHintChipsKey = "popupShowsHintChips"
     private let popupPageSizeKey = "popupPageSize"
     private let popupScreenPositionKey = "popupScreenPosition"
     private let popupTargetDisplayKey = "popupTargetDisplay"
@@ -248,6 +251,14 @@ public class SettingsManager: ObservableObject {
     public static let defaultPopupIconSize: Double = 20
     public static let minPopupIconSize: Double = 14
     public static let maxPopupIconSize: Double = 32
+
+    /// How many lines of an item's preview text a popup row may show. Capped
+    /// at 3 deliberately: rows are the popup's unit of height, and the panel
+    /// is sized from the content, so a larger cap would let a page of long
+    /// items outgrow the screen.
+    public static let defaultPopupTitleLineLimit = 1
+    public static let minPopupTitleLineLimit = 1
+    public static let maxPopupTitleLineLimit = 3
 
     @Published public var shortcuts: [KeyboardShortcut] {
         didSet {
@@ -581,6 +592,35 @@ public class SettingsManager: ObservableObject {
         }
     }
 
+    /// How many lines of preview text each popup row shows (1…3). Rows grow
+    /// to fit, so this is also the popup's main height knob.
+    @Published public var popupTitleLineLimit: Int {
+        didSet {
+            let clamped = max(Self.minPopupTitleLineLimit, min(Self.maxPopupTitleLineLimit, popupTitleLineLimit))
+            if clamped != popupTitleLineLimit {
+                popupTitleLineLimit = clamped
+                return
+            }
+            UserDefaults.standard.set(popupTitleLineLimit, forKey: popupTitleLineLimitKey)
+        }
+    }
+
+    /// When false, popup rows drop the "2m ago" component of their meta line.
+    /// A row whose meta line has nothing left drops the line entirely.
+    @Published public var popupShowsTimestamps: Bool {
+        didSet {
+            UserDefaults.standard.set(popupShowsTimestamps, forKey: popupShowsTimestampsKey)
+        }
+    }
+
+    /// When false, the popup footer hides its keyboard-hint chips. The item
+    /// count and page controls stay — they're state, not a tutorial.
+    @Published public var popupShowsHintChips: Bool {
+        didSet {
+            UserDefaults.standard.set(popupShowsHintChips, forKey: popupShowsHintChipsKey)
+        }
+    }
+
     /// Status item icon. `.clipboard` (default) draws the app's custom "e"
     /// glyph; other styles render an SF Symbol instead. AppDelegate observes
     /// `.menuBarIconDidChange` to redraw the status item live.
@@ -683,6 +723,9 @@ public class SettingsManager: ObservableObject {
         popupTextColorHex = SettingsManager.loadOptionalColorHex(forKey: "popupTextColorHex")
         popupShowsRichText = SettingsManager.loadPopupShowsRichText()
         popupShowsSourceIcons = SettingsManager.loadPopupShowsSourceIcons()
+        popupTitleLineLimit = SettingsManager.loadPopupTitleLineLimit()
+        popupShowsTimestamps = SettingsManager.loadPopupShowsTimestamps()
+        popupShowsHintChips = SettingsManager.loadPopupShowsHintChips()
         menuBarIconStyle = SettingsManager.loadMenuBarIconStyle()
         hideMenuBarIcon = SettingsManager.loadHideMenuBarIcon()
         autoPasteEnabled = SettingsManager.loadAutoPasteEnabled()
@@ -916,6 +959,32 @@ public class SettingsManager: ObservableObject {
     }
 
     /// Non-private (unlike its siblings) so tests can exercise the
+    /// clamp on a hand-edited defaults value without rebuilding the singleton.
+    static func loadPopupTitleLineLimit() -> Int {
+        let raw = UserDefaults.standard.object(forKey: "popupTitleLineLimit") as? Int
+        let value = raw ?? defaultPopupTitleLineLimit
+        return max(minPopupTitleLineLimit, min(maxPopupTitleLineLimit, value))
+    }
+
+    /// Defaults to *on*, so it has to check for the key's presence rather than
+    /// use `UserDefaults.bool(forKey:)` — same reasoning as
+    /// `loadClosePopupAfterPaste`. Non-private so tests can cover that path.
+    static func loadPopupShowsTimestamps() -> Bool {
+        guard let raw = UserDefaults.standard.object(forKey: "popupShowsTimestamps") as? Bool else {
+            return true
+        }
+        return raw
+    }
+
+    /// Defaults to *on*; see `loadPopupShowsTimestamps`.
+    static func loadPopupShowsHintChips() -> Bool {
+        guard let raw = UserDefaults.standard.object(forKey: "popupShowsHintChips") as? Bool else {
+            return true
+        }
+        return raw
+    }
+
+    /// Non-private (unlike its siblings) so tests can exercise the
     /// unrecognized-raw-value fallback without rebuilding the singleton.
     static func loadMenuBarIconStyle() -> MenuBarIconStyle {
         guard let raw = UserDefaults.standard.string(forKey: "menuBarIconStyle"),
@@ -1021,6 +1090,9 @@ public class SettingsManager: ObservableObject {
         popupTextColorHex = nil
         popupShowsRichText = true
         popupShowsSourceIcons = true
+        popupTitleLineLimit = Self.defaultPopupTitleLineLimit
+        popupShowsTimestamps = true
+        popupShowsHintChips = true
         menuBarIconStyle = .clipboard
         hideMenuBarIcon = false
         autoPasteEnabled = false

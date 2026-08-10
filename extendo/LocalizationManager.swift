@@ -182,6 +182,12 @@ enum LocalizedString: String, CaseIterable {
     case appearanceShowRichTextHint
     case appearanceShowSourceIcons
     case appearanceShowSourceIconsHint
+    case appearanceTitleLines
+    case appearanceTitleLinesHint
+    case appearanceShowTimestamps
+    case appearanceShowTimestampsHint
+    case appearanceShowHintChips
+    case appearanceShowHintChipsHint
     case appearanceTextSize
     case appearanceIconSize
     case appearanceSizesHint
@@ -381,6 +387,12 @@ class LocalizationManager {
                 .appearanceShowRichTextHint: "When off, formatted snippets (RTF/HTML) are shown as plain text using the popup's text color.",
                 .appearanceShowSourceIcons: "Show app icons",
                 .appearanceShowSourceIconsHint: "Shows the icon of the app each item was copied from. Turn off for a more compact list.",
+                .appearanceTitleLines: "Preview lines",
+                .appearanceTitleLinesHint: "How many lines of each item to show. More lines make rows taller, so fewer fit on screen.",
+                .appearanceShowTimestamps: "Show timestamps",
+                .appearanceShowTimestampsHint: "Shows how long ago each item was copied on the row's second line.",
+                .appearanceShowHintChips: "Show keyboard hints",
+                .appearanceShowHintChipsHint: "Shows the ↑↓ / ↵ shortcut chips along the bottom of the popup. The item count and page controls stay either way.",
                 .appearanceTextSize: "Text size",
                 .appearanceIconSize: "Icon size",
                 .appearanceSizesHint: "Size of item text and app icons in the popup.",
