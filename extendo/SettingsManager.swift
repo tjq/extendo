@@ -970,8 +970,20 @@ public class SettingsManager: ObservableObject {
         shortcuts[index] = KeyboardShortcut(keyCode: keyCode, keyName: keyName)
     }
 
-    public func updatePopupShortcut(keyCode: Int64, keyName: String) {
+    /// Sets the popup shortcut, rejecting (and leaving the current value
+    /// untouched) if `keyCode` is already claimed by `plainTextPasteShortcut`
+    /// — the reciprocal of `updatePlainTextPasteShortcut`'s guard. Unlike
+    /// that guard, this one does *not* check the numeric slots: slots have
+    /// never been protected against colliding with the popup shortcut here
+    /// (that collision is resolved defensively at registration time instead,
+    /// where the popup wins — see `HotkeyManager.registerAllHotkeys`), so
+    /// there is no existing slot protection to mirror. Returns whether the
+    /// assignment took.
+    @discardableResult
+    public func updatePopupShortcut(keyCode: Int64, keyName: String) -> Bool {
+        guard plainTextPasteShortcut?.keyCode != keyCode else { return false }
         popupShortcut = KeyboardShortcut(keyCode: keyCode, keyName: keyName)
+        return true
     }
 
     public func clearPopupShortcut() {
@@ -996,6 +1008,9 @@ public class SettingsManager: ObservableObject {
 
     public func getIndexForKeyCode(_ keyCode: Int64) -> Int? {
         if let popup = popupShortcut, popup.keyCode == keyCode {
+            return nil
+        }
+        if let plainText = plainTextPasteShortcut, plainText.keyCode == keyCode {
             return nil
         }
         return shortcuts.firstIndex(where: { $0.keyCode == keyCode })

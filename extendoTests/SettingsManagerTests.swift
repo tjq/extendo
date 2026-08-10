@@ -108,6 +108,15 @@ final class SettingsManagerTests: XCTestCase {
         XCTAssertNil(oldIndex)
     }
 
+    /// Mirrors the existing popup-shortcut exclusion just above: a keyCode
+    /// claimed by the plain-text-paste hotkey must never resolve to a slot
+    /// index either, or a numeric slot could fire alongside it.
+    func testGetIndexForKeyCodeExcludesPlainTextPasteShortcut() {
+        sut.updatePlainTextPasteShortcut(keyCode: 15, keyName: "R")
+
+        XCTAssertNil(sut.getIndexForKeyCode(15))
+    }
+
     // MARK: - Notification Tests
 
     func testShortcutsChangeNotificationPosted() {
@@ -715,6 +724,30 @@ final class SettingsManagerTests: XCTestCase {
 
         XCTAssertFalse(accepted)
         XCTAssertNil(sut.plainTextPasteShortcut)
+    }
+
+    /// The reciprocal of the two tests above: re-recording the *popup*
+    /// shortcut onto a keyCode already claimed by the plain-text-paste
+    /// hotkey must be rejected too, or the plain-text hotkey is silently
+    /// orphaned — its setting still shows it bound, but Carbon refuses the
+    /// second registration for the same keyCode, so it stops firing with no
+    /// feedback anywhere.
+    func testUpdatePopupShortcutRejectsKeyCodeTakenByPlainTextPasteShortcut() {
+        sut.updatePlainTextPasteShortcut(keyCode: 15, keyName: "R")
+        let originalPopupShortcut = sut.popupShortcut
+
+        let accepted = sut.updatePopupShortcut(keyCode: 15, keyName: "R")
+
+        XCTAssertFalse(accepted)
+        XCTAssertEqual(sut.popupShortcut, originalPopupShortcut)
+        XCTAssertEqual(sut.plainTextPasteShortcut, KeyboardShortcut(keyCode: 15, keyName: "R"))
+    }
+
+    func testUpdatePopupShortcutStillAcceptsAnUnclaimedKeyCode() {
+        let accepted = sut.updatePopupShortcut(keyCode: 96, keyName: "F5")
+
+        XCTAssertTrue(accepted)
+        XCTAssertEqual(sut.popupShortcut, KeyboardShortcut(keyCode: 96, keyName: "F5"))
     }
 
     func testUpdatePlainTextPasteShortcutChangeNotificationPosted() {

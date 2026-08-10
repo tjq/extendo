@@ -145,4 +145,23 @@ final class HotkeyManagerTests: XCTestCase {
 
         settingsManager.resetToDefaults()
     }
+
+    /// The guard has to run both directions: re-recording the *popup*
+    /// shortcut onto the plain-text hotkey's keyCode must be refused too.
+    /// Without this, the popup registers first in `registerAllHotkeys()`'s
+    /// priority order, Carbon silently refuses the plain-text hotkey's now-
+    /// colliding registration, and Settings is left still showing the
+    /// plain-text hotkey bound while it's actually dead.
+    func testPopupShortcutRejectsPlainTextPasteShortcutCollision() {
+        let settingsManager = SettingsManager.shared
+        settingsManager.resetToDefaults()
+
+        settingsManager.updatePlainTextPasteShortcut(keyCode: 15, keyName: "R")
+        let originalPopupShortcut = settingsManager.popupShortcut
+
+        XCTAssertFalse(settingsManager.updatePopupShortcut(keyCode: 15, keyName: "R"))
+        XCTAssertEqual(settingsManager.popupShortcut, originalPopupShortcut)
+
+        settingsManager.resetToDefaults()
+    }
 }
