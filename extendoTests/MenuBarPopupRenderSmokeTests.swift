@@ -220,9 +220,107 @@ final class MenuBarPopupRenderSmokeTests: XCTestCase {
         XCTAssertGreaterThan(three, one + 5 * 20, "3-line rows should add roughly two lines of height per row")
     }
 
+    /// The setting's main entry point: the menu-bar popup with a header (so
+    /// the item count lives up there, not in the footer) and a single page (so
+    /// there's no pager). Turning the chips off leaves the footer with nothing
+    /// to draw, so the whole bar — divider included — has to go rather than
+    /// render as an empty strip. Structural check: the popup must get
+    /// *shorter*, by about a footer's worth.
+    func testHidingHintChipsDropsAnEmptyFooterInTheAnchoredPopup() {
+        let settings = SettingsManager.shared
+        let original = settings.popupShowsHintChips
+        defer { settings.popupShowsHintChips = original }
+
+        let now = Date()
+        let items = (0..<3).map { item("row \($0)", createdAt: now, source: "com.apple.Safari") }
+        func fittingHeight() -> CGFloat {
+            let view = ClipboardPopupView(
+                items: items,
+                selectedIndex: 0,
+                searchQuery: "",
+                blobDirectory: nil,
+                onSearchChange: { _ in },
+                onSelect: { _ in },
+                onTogglePin: { _ in },
+                currentPage: 0,
+                pageCount: 1,
+                totalItemCount: items.count,
+                onPageChange: { _ in },
+                historyCount: items.count,
+                onOpenSettings: {},
+                onClearUnpinned: {},
+                onClearAll: {},
+                onQuit: {},
+                arrowMidX: 220
+            )
+            return NSHostingView(rootView: view).fittingSize.height
+        }
+
+        settings.popupShowsHintChips = true
+        let withChips = fittingHeight()
+        settings.popupShowsHintChips = false
+        let withoutChips = fittingHeight()
+
+        // The margin has to discriminate, not just detect "got shorter":
+        // dropping the chips shrinks the footer *row* by ~14pt even when the
+        // bar itself survives, so a loose margin passes on the buggy code too.
+        // Measured on this fixture: chips-on 246pt both ways; chips-off 232pt
+        // with the bar left in place (Δ14, the chip row alone) versus 219pt
+        // with it removed (Δ27 — the extra ~13pt is the divider plus the empty
+        // bar's vertical padding, which is exactly what this test exists to
+        // catch). 20pt sits between the two worlds. Verified by mutation:
+        // reinstating the unconditional divider + footer fails this assertion.
+        XCTAssertLessThan(
+            withoutChips,
+            withChips - 20,
+            "an empty footer bar must not survive as a divider plus dead space"
+        )
+    }
+
+    /// The same anchored/no-chips/single-page fixture as the structural test
+    /// above, rendered: the popup must end at the last row, with no divider and
+    /// no empty strip below it.
+    func testRenderAnchoredPopupWithHintChipsHiddenAndSinglePage() throws {
+        let settings = SettingsManager.shared
+        let original = settings.popupShowsHintChips
+        defer { settings.popupShowsHintChips = original }
+        settings.popupShowsHintChips = false
+
+        let now = Date()
+        let items: [ClipboardItem] = [
+            item("shipping address: 415 Mission St, Suite 4200", createdAt: now, pinned: true),
+            item("https://github.com/openai/whisper", createdAt: now.addingTimeInterval(-300), source: "com.apple.Safari"),
+            item("brew install --cask claude-code", createdAt: now.addingTimeInterval(-3600), source: "com.googlecode.iterm2"),
+        ]
+
+        let view = ClipboardPopupView(
+            items: items,
+            selectedIndex: 0,
+            searchQuery: "",
+            blobDirectory: nil,
+            onSearchChange: { _ in },
+            onSelect: { _ in },
+            onTogglePin: { _ in },
+            currentPage: 0,
+            pageCount: 1,
+            totalItemCount: items.count,
+            onPageChange: { _ in },
+            historyCount: 3,
+            onOpenSettings: {},
+            onClearUnpinned: {},
+            onClearAll: {},
+            onQuit: {},
+            arrowMidX: 220
+        )
+        .padding(16)
+
+        try renderPNG(view, named: "popup-anchored-no-hints.png", key: "ANCHORED_NO_HINTS_SMOKE")
+    }
+
     /// Hiding the hint chips must not take the item count or pager with them —
-    /// they're state, not a tutorial.
-    func testHidingHintChipsKeepsCountAndPager() {
+    /// they're state, not a tutorial. (The footer only disappears when it would
+    /// be *entirely* empty; see the anchored single-page test above.)
+    func testHidingHintChipsKeepsFooterWhenCountOrPagerRemain() {
         let settings = SettingsManager.shared
         let original = settings.popupShowsHintChips
         defer { settings.popupShowsHintChips = original }

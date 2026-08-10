@@ -127,9 +127,10 @@ struct ClipboardPopupView: View {
                 }
             }
 
-            Divider()
-
-            footerBar
+            if footerHasContent {
+                Divider()
+                footerBar
+            }
         }
         .padding(.top, arrowMidX != nil ? PopupBubbleShape.arrowHeight : 0)
         .frame(width: Self.width)
@@ -144,6 +145,20 @@ struct ClipboardPopupView: View {
     }
 
     // MARK: - Footer bar (keyboard hints + count/page indicator)
+
+    /// Whether the footer row would draw anything at all. Every piece of it is
+    /// conditional — chips on the Appearance setting, the item count on there
+    /// being no header to hold it, the pager on there being more than one page
+    /// — so all three can be off at once. That's the *common* case for the
+    /// menu-bar popup with "Show keyboard hints" off (the header always owns
+    /// the count there, and ≤10 items is one page), and it used to leave a
+    /// divider above an empty ~13pt strip. The gates below must stay in sync
+    /// with `footerRow(hints:showsLabels:)`.
+    private var footerHasContent: Bool {
+        if !footerHints.isEmpty { return true }
+        if !showsHeader && !items.isEmpty { return true }
+        return pageCount > 1
+    }
 
     /// Keyboard hints, most important first. The footer sheds them from the
     /// end when the full set won't fit. Empty when Appearance > "Show keyboard
