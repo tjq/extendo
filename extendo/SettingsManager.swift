@@ -965,20 +965,30 @@ public class SettingsManager: ObservableObject {
         // iOS app continue to label items from this Mac correctly.
     }
 
-    public func updateShortcut(at index: Int, keyCode: Int64, keyName: String) {
-        guard index >= 0 && index < shortcuts.count else { return }
+    /// Sets a numeric quick-paste slot's shortcut, rejecting (and leaving
+    /// the slot untouched) if `keyCode` is already claimed by
+    /// `popupShortcut` or `plainTextPasteShortcut` — the same two other
+    /// consumers of the chord space that `updatePlainTextPasteShortcut`
+    /// guards against, checked here in the other direction. Returns whether
+    /// the assignment took.
+    @discardableResult
+    public func updateShortcut(at index: Int, keyCode: Int64, keyName: String) -> Bool {
+        guard index >= 0 && index < shortcuts.count else { return false }
+        guard popupShortcut?.keyCode != keyCode && plainTextPasteShortcut?.keyCode != keyCode else {
+            return false
+        }
         shortcuts[index] = KeyboardShortcut(keyCode: keyCode, keyName: keyName)
+        return true
     }
 
     /// Sets the popup shortcut, rejecting (and leaving the current value
     /// untouched) if `keyCode` is already claimed by `plainTextPasteShortcut`
-    /// — the reciprocal of `updatePlainTextPasteShortcut`'s guard. Unlike
-    /// that guard, this one does *not* check the numeric slots: slots have
-    /// never been protected against colliding with the popup shortcut here
-    /// (that collision is resolved defensively at registration time instead,
-    /// where the popup wins — see `HotkeyManager.registerAllHotkeys`), so
-    /// there is no existing slot protection to mirror. Returns whether the
-    /// assignment took.
+    /// — the reciprocal of `updatePlainTextPasteShortcut`'s guard. Does
+    /// *not* check the numeric slots: unlike the slot guard on
+    /// `updateShortcut(at:)`, a popup-vs-slot collision is resolved
+    /// defensively at registration time instead, where the popup wins — see
+    /// `HotkeyManager.registerAllHotkeys` — so guarding here too would be
+    /// redundant, not a gap. Returns whether the assignment took.
     @discardableResult
     public func updatePopupShortcut(keyCode: Int64, keyName: String) -> Bool {
         guard plainTextPasteShortcut?.keyCode != keyCode else { return false }

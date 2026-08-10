@@ -762,6 +762,24 @@ final class ClipboardManagerTests: XCTestCase {
         XCTAssertFalse(ClipboardManager.matchesIgnoredPattern(text, patterns: [regex]))
     }
 
+    /// `.withoutAnchoringBounds` regression: without it, `$` treats the
+    /// truncated 4096-unit window as the real end of the string, so an
+    /// anchored pattern would false-match on content that happens to have
+    /// the anchored text sitting right at the cut point even though the
+    /// real string continues well past it. A short string that genuinely
+    /// ends with the anchored text must still match — the cap shouldn't
+    /// break anchoring for content that never gets truncated.
+    func testMatchesIgnoredPatternAnchoredPatternDoesNotFalseMatchAtTheBoundary() throws {
+        let regex = try XCTUnwrap(try? NSRegularExpression(pattern: "secret\\.txt$"))
+
+        let prefixPadding = String(repeating: "x", count: ClipboardManager.maxPatternMatchLength - "secret.txt".count)
+        let truncatedAtBoundary = prefixPadding + "secret.txt" + " and then it just keeps going after that"
+        XCTAssertFalse(ClipboardManager.matchesIgnoredPattern(truncatedAtBoundary, patterns: [regex]))
+
+        let genuinelyEndsWithIt = "notes on where I put the secret.txt"
+        XCTAssertTrue(ClipboardManager.matchesIgnoredPattern(genuinelyEndsWithIt, patterns: [regex]))
+    }
+
     func testShouldCaptureItemRejectsTextMatchingAnIgnoredPattern() {
         SettingsManager.shared.addIgnoredContentPattern(Self.ignoredPatternGithubToken)
         sut = ClipboardManager(storageDirectory: tempDir)

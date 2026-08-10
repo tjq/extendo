@@ -5,6 +5,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - Unreleased
+
+### Added
+
+- **Settings search.** A fuzzy search field above the Settings sidebar jumps
+  straight to a matching row — scrolling it into view and flashing it — so a
+  buried toggle no longer means hunting through every section by hand.
+- **Launch at login** toggle in Settings, backed by `SMAppService`.
+- **History retention controls.** Settings > History adds age-based
+  retention (items older than the chosen window prune automatically), a
+  "clear on quit" toggle, and a manual Clear History button.
+- **Capture toggles.** Images, files, and rich text can each be excluded
+  from capture independently, alongside a max item size so oversized pastes
+  are skipped rather than silently filling up history.
+- **Menu bar icon styles**, plus a "hide icon" mode with a reopen escape
+  hatch (a shortcut still summons the popup when the icon itself is gone).
+- **Auto-paste on selection**, gated behind the Accessibility permission —
+  picking an item pastes it directly instead of only copying it. Pairs with
+  a **paste-as-plain-text default**; holding ⌥ while pasting inverts
+  whichever mode is set.
+- **Auto-expire sensitive items**, independent of normal history retention,
+  plus a **never-capture** toggle that skips recording sensitive content
+  (API keys, card numbers, etc.) in the first place.
+- **Regex ignore rules.** Clipboard content matching a user-defined pattern
+  is never captured — for secrets a copy pattern alone can't catch, like an
+  internal token format.
+- **Paste transformations.** Optional trim-whitespace and strip-tracking-
+  params-from-URLs cleanup, applied on paste rather than on capture, so
+  history keeps the original content.
+- **Fuzzy matching** as an option for the popup's own item search, for
+  matches that aren't a strict substring.
+- **Global hotkey to paste the latest item as plain text** — a second
+  hotkey alongside the popup shortcut and the ⌘⌥-digit quick-paste slots,
+  with the same collision guard against reusing a claimed chord.
+
 ## [1.3.0] - 2026-08-08 (macOS build 9)
 
 ### Added

@@ -66,6 +66,36 @@ final class SettingsManagerTests: XCTestCase {
         XCTAssertEqual(sut.shortcuts[9].keyName, "J")
     }
 
+    func testUpdateShortcutReturnsTrueOnSuccess() {
+        let accepted = sut.updateShortcut(at: 0, keyCode: 0, keyName: "A")
+
+        XCTAssertTrue(accepted)
+    }
+
+    /// The slot-side guard symmetric to `updatePopupShortcut`'s and
+    /// `updatePlainTextPasteShortcut`'s: a numeric slot must not be
+    /// assignable to a keyCode the popup shortcut already owns, or the two
+    /// would silently fight over the same Carbon registration.
+    func testUpdateShortcutRejectsKeyCodeTakenByPopupShortcut() {
+        let popupKeyCode = sut.popupShortcut!.keyCode
+        let originalShortcut = sut.shortcuts[0]
+
+        let accepted = sut.updateShortcut(at: 0, keyCode: popupKeyCode, keyName: "V")
+
+        XCTAssertFalse(accepted)
+        XCTAssertEqual(sut.shortcuts[0], originalShortcut)
+    }
+
+    func testUpdateShortcutRejectsKeyCodeTakenByPlainTextPasteShortcut() {
+        sut.updatePlainTextPasteShortcut(keyCode: 15, keyName: "R")
+        let originalShortcut = sut.shortcuts[0]
+
+        let accepted = sut.updateShortcut(at: 0, keyCode: 15, keyName: "R")
+
+        XCTAssertFalse(accepted)
+        XCTAssertEqual(sut.shortcuts[0], originalShortcut)
+    }
+
     // MARK: - Reset to Defaults Tests
 
     func testResetToDefaults() {

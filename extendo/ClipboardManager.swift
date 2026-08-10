@@ -246,12 +246,17 @@ class ClipboardManager {
     private func startSensitivePruneTimer() {
         stopSensitivePruneTimer()
         guard settings.sensitiveItemLifetime.maxAge != nil else { return }
-        sensitivePruneTimer = Timer.scheduledTimer(
+        let timer = Timer.scheduledTimer(
             withTimeInterval: Self.sensitivePruneInterval,
             repeats: true
         ) { [weak self] _ in
             self?.pruneExpiredSensitive()
         }
+        // Coalescing hint only: a "gone after ~a minute" promise has no
+        // sub-second precision requirement, so let the run loop batch this
+        // wakeup with other timers instead of firing it exactly on the tick.
+        timer.tolerance = 5
+        sensitivePruneTimer = timer
     }
 
     private func stopSensitivePruneTimer() {
@@ -382,7 +387,14 @@ class ClipboardManager {
         guard !patterns.isEmpty else { return false }
         let ns = text as NSString
         let range = NSRange(location: 0, length: min(ns.length, maxPatternMatchLength))
-        return patterns.contains { $0.firstMatch(in: text, options: [], range: range) != nil }
+        // `.withoutAnchoringBounds`: without it, `^`/`$` treat the artificial
+        // 4096-unit cap as the real start/end of the string, so an anchored
+        // pattern like `secret\.txt$` would false-match text that merely
+        // happens to have "secret.txt" sitting at the cut point, with
+        // arbitrary content continuing past it.
+        return patterns.contains {
+            $0.firstMatch(in: text, options: [.withoutAnchoringBounds], range: range) != nil
+        }
     }
 
     /// Whether the content-sensitivity classifier considers this item a secret.
@@ -626,7 +638,7 @@ class ClipboardManager {
                 sourceBundleIdentifier: item.sourceBundleIdentifier,
                 representations: transformedTextRepresentations(for: item, trim: trim, stripTracking: stripTracking)
             )
-            transformed.write(to: pasteboard, blobDirectory: nil)
+            transformed.write(to: pasteboard, blobDirectory: blobDirectory)
         } else {
             item.write(to: pasteboard, blobDirectory: blobDirectory)
         }
