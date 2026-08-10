@@ -155,6 +155,7 @@ public class SettingsManager: ObservableObject {
 
     private let shortcutsKey = "clipboardShortcuts"
     private let popupShortcutKey = "popupShortcut"
+    private let plainTextPasteShortcutKey = "plainTextPasteShortcut"
     private let maxHistoryCountKey = "maxHistoryCount"
     private let ignoredBundleIdentifiersKey = "ignoredBundleIdentifiers"
     private let ignoredContentPatternsKey = "ignoredContentPatterns"
@@ -234,6 +235,19 @@ public class SettingsManager: ObservableObject {
     @Published public var popupShortcut: KeyboardShortcut? {
         didSet {
             savePopupShortcut()
+            NotificationCenter.default.post(name: .shortcutsDidChange, object: nil)
+        }
+    }
+
+    /// Global hotkey that pastes the most recent history item as plain text
+    /// — a deliberate gesture, like the popup's ⌥⇧↩, so it applies to every
+    /// item kind rather than deferring to `pasteAsPlainTextByDefault`. `nil`
+    /// (the default) means the hotkey is disabled. Persisted exactly like
+    /// `popupShortcut`, including the empty-`Data` = cleared convention —
+    /// except there is no non-nil factory default to fall back to here.
+    @Published public var plainTextPasteShortcut: KeyboardShortcut? {
+        didSet {
+            savePlainTextPasteShortcut()
             NotificationCenter.default.post(name: .shortcutsDidChange, object: nil)
         }
     }
@@ -593,6 +607,7 @@ public class SettingsManager: ObservableObject {
     private init() {
         shortcuts = SettingsManager.loadShortcuts()
         popupShortcut = SettingsManager.loadPopupShortcut()
+        plainTextPasteShortcut = SettingsManager.loadPlainTextPasteShortcut()
         maxHistoryCount = SettingsManager.loadMaxHistoryCount()
         popupPageSize = SettingsManager.loadPopupPageSize()
         historyRetentionPeriod = SettingsManager.loadHistoryRetentionPeriod()
@@ -644,6 +659,18 @@ public class SettingsManager: ObservableObject {
             return KeyboardShortcut.defaultPopupShortcut
         }
         guard let data = UserDefaults.standard.data(forKey: "popupShortcut"),
+              let decoded = try? JSONDecoder().decode(KeyboardShortcut.self, from: data) else {
+            return nil
+        }
+        return decoded
+    }
+
+    /// Unlike `loadPopupShortcut`, there's no factory default to fall back
+    /// to when the key has never been written — an absent key and an
+    /// explicitly-cleared (empty `Data`) one both mean "disabled", and both
+    /// fail to decode here, so they collapse to the same `nil` naturally.
+    private static func loadPlainTextPasteShortcut() -> KeyboardShortcut? {
+        guard let data = UserDefaults.standard.data(forKey: "plainTextPasteShortcut"),
               let decoded = try? JSONDecoder().decode(KeyboardShortcut.self, from: data) else {
             return nil
         }
@@ -883,9 +910,19 @@ public class SettingsManager: ObservableObject {
         }
     }
 
+    private func savePlainTextPasteShortcut() {
+        if let shortcut = plainTextPasteShortcut,
+           let encoded = try? JSONEncoder().encode(shortcut) {
+            UserDefaults.standard.set(encoded, forKey: plainTextPasteShortcutKey)
+        } else {
+            UserDefaults.standard.set(Data(), forKey: plainTextPasteShortcutKey)
+        }
+    }
+
     public func resetToDefaults() {
         shortcuts = KeyboardShortcut.defaultShortcuts
         popupShortcut = KeyboardShortcut.defaultPopupShortcut
+        plainTextPasteShortcut = nil
         maxHistoryCount = Self.defaultMaxHistoryCount
         popupPageSize = Self.defaultPopupPageSize
         historyRetentionPeriod = .forever
@@ -939,6 +976,22 @@ public class SettingsManager: ObservableObject {
 
     public func clearPopupShortcut() {
         popupShortcut = nil
+    }
+
+    /// Sets the plain-text-paste hotkey, rejecting (and leaving the current
+    /// value untouched) if `keyCode` is already claimed by a quick-paste slot
+    /// or the popup shortcut — those are the two other consumers of the same
+    /// ⌘⌥ chord space, checked via the same lookups `HotkeyManager`'s
+    /// registration priority relies on. Returns whether the assignment took.
+    @discardableResult
+    public func updatePlainTextPasteShortcut(keyCode: Int64, keyName: String) -> Bool {
+        guard getIndexForKeyCode(keyCode) == nil && !isPopupShortcut(keyCode) else { return false }
+        plainTextPasteShortcut = KeyboardShortcut(keyCode: keyCode, keyName: keyName)
+        return true
+    }
+
+    public func clearPlainTextPasteShortcut() {
+        plainTextPasteShortcut = nil
     }
 
     public func getIndexForKeyCode(_ keyCode: Int64) -> Int? {

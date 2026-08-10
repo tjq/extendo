@@ -103,6 +103,13 @@ class HotkeyManager {
 
     // MARK: - Registration
 
+    /// Registers, in priority order: the popup shortcut (⌘⌥V by default),
+    /// the ten quick-paste slots (⌘⌥1–0), and — if the user has set one —
+    /// the paste-latest-as-plain-text shortcut. All share the same fixed
+    /// ⌘⌥ modifier chord, so a later registration attempt for a keyCode
+    /// already claimed by an earlier one is simply refused by Carbon
+    /// (`RegisterEventHotKey` returns an error, `register(keyCode:...)`
+    /// no-ops) rather than double-firing.
     private func registerAllHotkeys() {
         unregisterAllHotkeys()
 
@@ -144,6 +151,23 @@ class HotkeyManager {
                     kind: kind
                 )
                 manager.pasteItem(at: capturedIndex, asPlainText: plainText)
+                if self.settingsManager.autoPasteEnabled && PasteSynthesizer.isTrusted {
+                    PasteSynthesizer.synthesizeCmdV()
+                }
+            }
+        }
+
+        // Paste-latest-as-plain-text shortcut (optional, off by default).
+        // Unlike the quick-paste slots, this is an explicit plain-text
+        // request — like the popup's ⌥⇧↩ — so it always writes the plain
+        // representation, regardless of `pasteAsPlainTextByDefault` and
+        // regardless of item kind. `SettingsManager.updatePlainTextPasteShortcut`
+        // already refuses a keyCode claimed by the popup or a slot, so no
+        // further collision check is needed here.
+        if let plainTextShortcut = settingsManager.plainTextPasteShortcut {
+            register(keyCode: UInt32(plainTextShortcut.keyCode), modifiers: modifiers) { [weak self] in
+                guard let self, let manager = self.clipboardManager else { return }
+                manager.pasteItem(at: 0, asPlainText: true)
                 if self.settingsManager.autoPasteEnabled && PasteSynthesizer.isTrusted {
                     PasteSynthesizer.synthesizeCmdV()
                 }

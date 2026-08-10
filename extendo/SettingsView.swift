@@ -136,6 +136,7 @@ private struct GeneralPane: View {
     @ObservedObject private var loginItems = LoginItemManager.shared
     @EnvironmentObject private var highlight: SettingsHighlightState
     @State private var isRecordingPopup: Bool = false
+    @State private var isRecordingPlainTextPaste: Bool = false
     @State private var localMonitor: Any? = nil
     @State private var showingClearHistoryConfirm: Bool = false
     /// Accessibility trust isn't observable, and granting it happens in
@@ -168,6 +169,7 @@ private struct GeneralPane: View {
                     VStack(alignment: .leading, spacing: 4) {
                         PopupShortcutRow(
                             shortcut: settingsManager.popupShortcut,
+                            label: L(.showPopup),
                             isRecording: isRecordingPopup,
                             onStartRecording: { startRecordingPopup() },
                             onStopRecording: { stopRecording() },
@@ -180,6 +182,23 @@ private struct GeneralPane: View {
                         }
                     }
                     .settingsSearchAnchor("general.popupShortcut")
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        PopupShortcutRow(
+                            shortcut: settingsManager.plainTextPasteShortcut,
+                            label: L(.plainTextHotkeyLabel),
+                            isRecording: isRecordingPlainTextPaste,
+                            onStartRecording: { startRecordingPlainTextPaste() },
+                            onStopRecording: { stopRecording() },
+                            onClear: { settingsManager.clearPlainTextPasteShortcut() }
+                        )
+                        if isRecordingPlainTextPaste {
+                            Text(L(.pressAnyKey))
+                                .foregroundColor(.orange)
+                                .font(.caption)
+                        }
+                    }
+                    .settingsSearchAnchor("general.plainTextHotkey")
 
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
@@ -498,12 +517,30 @@ private struct GeneralPane: View {
         }
     }
 
+    /// Rejected (colliding) key codes are silently discarded — the row just
+    /// falls back to showing "Not Set" or its previous value — same as the
+    /// popup row makes no attempt to validate what the user pressed.
+    private func startRecordingPlainTextPaste() {
+        stopRecording()
+        isRecordingPlainTextPaste = true
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let keyCode = Int64(event.keyCode)
+            let keyName = keyNameFromEvent(event)
+            DispatchQueue.main.async {
+                self.settingsManager.updatePlainTextPasteShortcut(keyCode: keyCode, keyName: keyName)
+                self.stopRecording()
+            }
+            return nil
+        }
+    }
+
     private func stopRecording() {
         if let monitor = localMonitor {
             NSEvent.removeMonitor(monitor)
             localMonitor = nil
         }
         isRecordingPopup = false
+        isRecordingPlainTextPaste = false
     }
 }
 
@@ -1294,6 +1331,7 @@ private func keyNameFromKeyCode(_ keyCode: Int64) -> String {
 
 struct PopupShortcutRow: View {
     let shortcut: KeyboardShortcut?
+    let label: String
     let isRecording: Bool
     let onStartRecording: () -> Void
     let onStopRecording: () -> Void
@@ -1301,7 +1339,7 @@ struct PopupShortcutRow: View {
 
     var body: some View {
         HStack {
-            Text(L(.showPopup))
+            Text(label)
                 .frame(width: 100, alignment: .leading)
 
             Button(action: {

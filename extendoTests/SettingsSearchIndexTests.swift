@@ -41,7 +41,8 @@ final class SettingsSearchIndexTests: XCTestCase {
         // general.trimWhitespace / general.stripTracking — see Tier 2
         // task-3-report.md.)
         // Raised 41->42 for general.fuzzySearch — see Tier 2 task-4-report.md.
-        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 42)
+        // Raised 42->43 for general.plainTextHotkey — see Tier 2 task-5-report.md.
+        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 43)
     }
 }
 #endif // os(macOS)

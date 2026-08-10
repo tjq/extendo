@@ -121,6 +121,7 @@ enum LocalizedString: String, CaseIterable {
     // Shortcuts summary (General pane)
     case pasteSlotsLabel
     case pasteSlotsHint
+    case plainTextHotkeyLabel
 
     // Popup paging
     case toPage
@@ -392,7 +393,8 @@ class LocalizationManager {
                 .trimWhitespaceLabel: "Trim surrounding whitespace on paste",
                 .stripTrackingLabel: "Remove tracking parameters from links",
                 .fuzzySearchLabel: "Fuzzy search in popup",
-                .fuzzySearchCaption: "Match scattered letters, not just exact text."
+                .fuzzySearchCaption: "Match scattered letters, not just exact text.",
+                .plainTextHotkeyLabel: "Paste latest as plain text"
             ],
 
             // Spanish

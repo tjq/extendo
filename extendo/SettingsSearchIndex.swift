@@ -33,6 +33,13 @@ enum SettingsSearchIndex {
             keywords: ["hotkey", "keybinding", "summon", "open"]
         ),
         SettingsSearchEntry(
+            id: "general.plainTextHotkey",
+            pane: .general,
+            title: { L(.plainTextHotkeyLabel) },
+            englishTitle: "Paste latest as plain text",
+            keywords: ["hotkey", "shortcut", "plain text", "paste", "keyboard"]
+        ),
+        SettingsSearchEntry(
             id: "general.numberShortcuts",
             pane: .general,
             title: { L(.pasteSlotsLabel) },

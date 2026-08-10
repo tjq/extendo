@@ -103,4 +103,46 @@ final class HotkeyManagerTests: XCTestCase {
 
         settingsManager.resetToDefaults()
     }
+
+    // MARK: - Plain-text paste hotkey collision guard
+    //
+    // `HotkeyManager.registerAllHotkeys()` skips registering the plain-text
+    // hotkey's Carbon chord if it collides with the popup or a quick-paste
+    // slot's chord — but that path needs `RegisterEventHotKey` and a live
+    // WindowServer connection, so it isn't seam-testable here (same caveat
+    // as the rest of this file). What *is* testable, and what registration
+    // actually leans on, is that `SettingsManager` never lets a colliding
+    // keyCode become `plainTextPasteShortcut` in the first place.
+
+    func testPlainTextPasteShortcutRejectsSlotCollision() {
+        let settingsManager = SettingsManager.shared
+        settingsManager.resetToDefaults()
+
+        let slotKeyCode = settingsManager.shortcuts[2].keyCode
+        XCTAssertFalse(settingsManager.updatePlainTextPasteShortcut(keyCode: slotKeyCode, keyName: "3"))
+        XCTAssertNil(settingsManager.plainTextPasteShortcut)
+
+        settingsManager.resetToDefaults()
+    }
+
+    func testPlainTextPasteShortcutRejectsPopupShortcutCollision() {
+        let settingsManager = SettingsManager.shared
+        settingsManager.resetToDefaults()
+
+        let popupKeyCode = settingsManager.popupShortcut!.keyCode
+        XCTAssertFalse(settingsManager.updatePlainTextPasteShortcut(keyCode: popupKeyCode, keyName: "V"))
+        XCTAssertNil(settingsManager.plainTextPasteShortcut)
+
+        settingsManager.resetToDefaults()
+    }
+
+    func testPlainTextPasteShortcutAcceptsAnUnclaimedKeyCode() {
+        let settingsManager = SettingsManager.shared
+        settingsManager.resetToDefaults()
+
+        XCTAssertTrue(settingsManager.updatePlainTextPasteShortcut(keyCode: 15, keyName: "R"))
+        XCTAssertEqual(settingsManager.plainTextPasteShortcut, KeyboardShortcut(keyCode: 15, keyName: "R"))
+
+        settingsManager.resetToDefaults()
+    }
 }

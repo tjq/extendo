@@ -670,4 +670,63 @@ final class SettingsManagerTests: XCTestCase {
         sut.addIgnoredContentPattern("secret")
         wait(for: [exp], timeout: 1.0)
     }
+
+    // MARK: - Plain-text paste hotkey
+
+    func testPlainTextPasteShortcutDefaultsToNil() {
+        XCTAssertNil(sut.plainTextPasteShortcut)
+    }
+
+    func testUpdatePlainTextPasteShortcutPersistsAndRoundTrips() {
+        let accepted = sut.updatePlainTextPasteShortcut(keyCode: 15, keyName: "R")
+
+        XCTAssertTrue(accepted)
+        XCTAssertEqual(sut.plainTextPasteShortcut, KeyboardShortcut(keyCode: 15, keyName: "R"))
+
+        let data = UserDefaults.standard.data(forKey: "plainTextPasteShortcut")
+        let decoded = data.flatMap { try? JSONDecoder().decode(KeyboardShortcut.self, from: $0) }
+        XCTAssertEqual(decoded, KeyboardShortcut(keyCode: 15, keyName: "R"))
+    }
+
+    func testClearPlainTextPasteShortcut() {
+        sut.updatePlainTextPasteShortcut(keyCode: 15, keyName: "R")
+        sut.clearPlainTextPasteShortcut()
+
+        XCTAssertNil(sut.plainTextPasteShortcut)
+        // The empty-Data convention: a cleared shortcut is written as empty
+        // Data, not removed outright, so `loadPlainTextPasteShortcut` can
+        // still tell "cleared" apart from a genuinely fresh install.
+        XCTAssertEqual(UserDefaults.standard.data(forKey: "plainTextPasteShortcut"), Data())
+    }
+
+    func testUpdatePlainTextPasteShortcutRejectsKeyCodeTakenBySlot() {
+        let slotKeyCode = sut.shortcuts[2].keyCode // "3"
+
+        let accepted = sut.updatePlainTextPasteShortcut(keyCode: slotKeyCode, keyName: "3")
+
+        XCTAssertFalse(accepted)
+        XCTAssertNil(sut.plainTextPasteShortcut)
+    }
+
+    func testUpdatePlainTextPasteShortcutRejectsKeyCodeTakenByPopupShortcut() {
+        let popupKeyCode = sut.popupShortcut!.keyCode
+
+        let accepted = sut.updatePlainTextPasteShortcut(keyCode: popupKeyCode, keyName: "V")
+
+        XCTAssertFalse(accepted)
+        XCTAssertNil(sut.plainTextPasteShortcut)
+    }
+
+    func testUpdatePlainTextPasteShortcutChangeNotificationPosted() {
+        let exp = expectation(forNotification: .shortcutsDidChange, object: nil)
+        sut.updatePlainTextPasteShortcut(keyCode: 15, keyName: "R")
+        wait(for: [exp], timeout: 1.0)
+    }
+
+    func testResetRestoresNilPlainTextPasteShortcut() {
+        sut.updatePlainTextPasteShortcut(keyCode: 15, keyName: "R")
+        sut.resetToDefaults()
+
+        XCTAssertNil(sut.plainTextPasteShortcut)
+    }
 }
