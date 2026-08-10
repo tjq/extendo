@@ -133,6 +133,66 @@ final class PopupPlacementTests: XCTestCase {
         )
     }
 
+    // MARK: - Mouse placement onto a different target display
+    //
+    // `popupTargetDisplay == .activeAppDisplay` can hand `origin` the visible
+    // frame of a screen the pointer is *not* on. Mouse mode still anchors to
+    // the pointer, so both axes have to be clamped into the target — the
+    // flip-above-the-pointer branch is pointer-relative and would otherwise
+    // leave the panel in the dead space between two vertically offset
+    // displays, on no screen at all.
+
+    /// A target display stacked *above* the pointer's: visible frame
+    /// 900…1900, pointer down at y = 50 on the screen below. The flip branch
+    /// would put the panel at y = 60 — 840pt below the target's bottom edge.
+    func testMousePlacementClampsUpOntoAVerticallyOffsetTargetScreen() {
+        let target = CGRect(x: 0, y: 900, width: 1440, height: 1000)
+        let origin = PopupScreenPlacement.origin(
+            position: .mouse,
+            panelSize: panelSize,
+            visibleFrame: target,
+            mouseLocation: CGPoint(x: 200, y: 50)
+        )
+
+        XCTAssertGreaterThanOrEqual(origin.y, target.minY)
+        XCTAssertLessThanOrEqual(origin.y + panelSize.height, target.maxY)
+        XCTAssertGreaterThanOrEqual(origin.x, target.minX)
+        XCTAssertLessThanOrEqual(origin.x + panelSize.width, target.maxX)
+    }
+
+    /// The mirror image: a target display *below* the pointer's, where the
+    /// unflipped y would sit above the target's top edge.
+    func testMousePlacementClampsDownOntoAVerticallyOffsetTargetScreen() {
+        let target = CGRect(x: 0, y: 0, width: 1440, height: 800)
+        let origin = PopupScreenPlacement.origin(
+            position: .mouse,
+            panelSize: panelSize,
+            visibleFrame: target,
+            mouseLocation: CGPoint(x: 200, y: 2000)
+        )
+
+        XCTAssertGreaterThanOrEqual(origin.y, target.minY)
+        XCTAssertLessThanOrEqual(origin.y + panelSize.height, target.maxY)
+    }
+
+    /// …and the clamp must not disturb the ordinary same-screen placements,
+    /// which is the entire behavior on a single-display Mac.
+    func testTargetClampLeavesSameScreenPlacementUnchanged() {
+        let mouse = CGPoint(x: 600, y: 700)
+        XCTAssertEqual(
+            origin(.mouse, mouse: mouse),
+            CGPoint(x: mouse.x + PopupScreenPlacement.mouseGap,
+                    y: mouse.y - panelSize.height - PopupScreenPlacement.mouseGap)
+        )
+
+        // The flip-above case (no room below the pointer) is same-screen too.
+        let low = CGPoint(x: 600, y: 100)
+        XCTAssertEqual(
+            origin(.mouse, mouse: low).y,
+            low.y + PopupScreenPlacement.mouseGap
+        )
+    }
+
     func testPopupFontAndIconSizeClampToAllowedRange() {
         let settings = SettingsManager.shared
         let originalFont = settings.popupFontSize

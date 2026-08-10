@@ -63,6 +63,9 @@ class ClipboardPopupController {
     /// `updateView()`, i.e. on every keystroke; caching also stops the popup
     /// hopping displays mid-search if the front window moves underneath it.
     private var activeAppScreen: NSScreen?
+    /// Guards the delayed steps of the paste chain against a second pick
+    /// landing mid-flight — see `PasteChainToken`.
+    private var pasteChain = PasteChainToken()
 
     init(clipboardManager: ClipboardManager, blobDirectory: URL? = nil) {
         self.clipboardManager = clipboardManager
@@ -556,6 +559,12 @@ class ClipboardPopupController {
 
         let appToActivate = previousApp
 
+        // Supersede any chain still in flight from an earlier pick. In
+        // keep-open mode the panel stays clickable while its own paste is
+        // still working through its delays, so a fast second click would
+        // otherwise interleave the two chains — see `PasteChainToken`.
+        let token = pasteChain.begin()
+
         // "Close popup after pasting" off means the panel survives the paste
         // so the next item is one click away; `previousApp` is deliberately
         // left set, so the *next* selection can activate the same app again.
@@ -579,9 +588,11 @@ class ClipboardPopupController {
             return
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard self?.pasteChain.isCurrent(token) == true else { return }
             appToActivate?.activate(options: [])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                guard self?.pasteChain.isCurrent(token) == true else { return }
                 // The clipboard is loaded and the previous app is frontmost
                 // again — press ⌘V for the user.
                 manager.pasteItem(at: actualIndex, asPlainText: plainText)
@@ -594,6 +605,7 @@ class ClipboardPopupController {
                     // it off its queue would paste into the popup's own search
                     // field instead.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                        guard self?.pasteChain.isCurrent(token) == true else { return }
                         self?.reclaimKeyFocus()
                     }
                 }
@@ -726,10 +738,46 @@ enum PopupScreenPlacement {
         if y < visibleFrame.minY {
             y = mouseLocation.y + mouseGap
         }
-        if y + panelSize.height > visibleFrame.maxY {
-            y = visibleFrame.maxY - panelSize.height - mouseGap
-        }
+        // Both y candidates above are *pointer*-relative, and with
+        // `popupTargetDisplay == .activeAppDisplay` the pointer need not be on
+        // the target screen at all — so finish by clamping into the target's
+        // visible frame on both edges, the way x already is. Without the lower
+        // bound, a target display stacked above the pointer's leaves the panel
+        // in the dead space between them, on no screen. Same-screen placement
+        // is unaffected: there, y is already inside the frame by construction.
+        y = min(y, visibleFrame.maxY - panelSize.height - mouseGap)
+        y = max(y, visibleFrame.minY + mouseGap)
         return CGPoint(x: x, y: y)
+    }
+}
+
+/// Serializes the popup's multi-step paste chain, so that only the most
+/// recent selection's steps are allowed to run.
+///
+/// Pasting is three delayed steps — activate the target app, write the
+/// clipboard and press ⌘V, then (in keep-open mode) take key focus back —
+/// and keep-open mode leaves the panel clickable throughout. Two picks in
+/// quick succession therefore interleave: without this, pick A's focus
+/// hand-back can land *between* pick B's activate and pick B's ⌘V, and
+/// B's paste goes into the popup's own search field.
+///
+/// Each selection takes a fresh token; a step whose token is no longer the
+/// current one is a leftover from a superseded pick and does nothing. The
+/// latest pick always wins — it never drops the user's newer selection to
+/// protect an older one.
+struct PasteChainToken: Equatable {
+    private var current: Int = 0
+
+    /// Starts a new chain and returns its token, superseding any in flight.
+    mutating func begin() -> Int {
+        current &+= 1
+        return current
+    }
+
+    /// Whether `token`'s chain is still the current one, i.e. whether the
+    /// step holding it may proceed.
+    func isCurrent(_ token: Int) -> Bool {
+        token == current
     }
 }
 
