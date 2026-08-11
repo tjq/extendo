@@ -213,18 +213,46 @@ final class UpdateChecker: ObservableObject {
         return now.timeIntervalSince(lastCheck) >= automaticCheckInterval
     }
 
-    /// Called once from `applicationDidFinishLaunching`. Does nothing unless
-    /// the user opted in, this isn't a store build, and a day has passed. The
-    /// timestamp is stamped before the request goes out, so a failing check
-    /// can't turn every launch into another attempt.
-    static func runAutomaticCheckIfDue(defaults: UserDefaults = .standard, now: Date = Date()) {
+    /// The launch entry point, and the *only* caller that should skip the
+    /// check wholesale under XCTest.
+    ///
+    /// The test target is app-hosted, so `applicationDidFinishLaunching` — and
+    /// therefore this — runs on every `xcodebuild test`. Without the guard the
+    /// suite's behavior would depend on the developer's own
+    /// `checkForUpdatesAutomatically` setting: on a machine where it's on, a
+    /// test run would make a real api.github.com request and stamp
+    /// `lastUpdateCheck` in the live app's defaults. Same idiom as
+    /// `LoginItemManager.shared`, which neuters its service under XCTest for
+    /// exactly this reason.
+    ///
+    /// The guard lives here rather than at the AppDelegate call site so a
+    /// future second caller of the launch path can't quietly lose it, and
+    /// deliberately *not* inside `runAutomaticCheckIfDue` — that one stays
+    /// fully injectable so its real behavior (including the stamp-before-fire
+    /// ordering) is testable, exactly as `LoginItemManagerTests` still covers
+    /// real register/unregister through `init(service:)`.
+    static func runLaunchCheck() {
+        guard NSClassFromString("XCTestCase") == nil else { return }
+        runAutomaticCheckIfDue()
+    }
+
+    /// Does nothing unless the user opted in, this isn't a store build, and a
+    /// day has passed. The timestamp is stamped before the request goes out,
+    /// so a failing check can't turn every launch into another attempt.
+    ///
+    /// Every collaborator is injectable so tests can drive the enabled path
+    /// with a canned session — see `runLaunchCheck` for why the XCTest guard
+    /// isn't in here.
+    static func runAutomaticCheckIfDue(checker: UpdateChecker = .shared,
+                                       defaults: UserDefaults = .standard,
+                                       now: Date = Date()) {
         guard SettingsManager.shared.checkForUpdatesAutomatically else { return }
         guard !isMASBuild else { return }
         guard isAutomaticCheckDue(lastCheck: defaults.object(forKey: lastAutomaticCheckKey) as? Date, now: now) else {
             return
         }
         defaults.set(now, forKey: lastAutomaticCheckKey)
-        shared.check()
+        checker.check()
     }
 }
 #endif // os(macOS)

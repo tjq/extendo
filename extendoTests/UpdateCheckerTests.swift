@@ -9,6 +9,9 @@ final class CannedUpdateSession: UpdateCheckSession {
     var response: URLResponse?
     var error: Error?
     private(set) var requestedURLs: [URL] = []
+    /// Runs at the moment the request goes out, *before* the completion
+    /// resolves — the hook the stamp-before-fire ordering test observes.
+    var onFetch: (() -> Void)?
 
     init(data: Data? = nil, response: URLResponse? = nil, error: Error? = nil) {
         self.data = data
@@ -18,6 +21,7 @@ final class CannedUpdateSession: UpdateCheckSession {
 
     func fetch(_ url: URL, completion: @escaping (Data?, URLResponse?, Error?) -> Void) {
         requestedURLs.append(url)
+        onFetch?()
         completion(data, response, error)
     }
 }
@@ -187,17 +191,115 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertTrue(UpdateChecker.isAutomaticCheckDue(lastCheck: now.addingTimeInterval(86_400), now: now))
     }
 
+    /// Scratch defaults domain, so the throttle tests never read or write the
+    /// live app's `lastUpdateCheck`.
+    private func scratchDefaults(_ name: String) -> UserDefaults {
+        let suite = "UpdateCheckerTests.\(name)"
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        return defaults
+    }
+
+    /// Turns the opt-in on for the duration of one test, restoring it after.
+    private func withAutomaticChecksEnabled() {
+        let wasEnabled = SettingsManager.shared.checkForUpdatesAutomatically
+        SettingsManager.shared.checkForUpdatesAutomatically = true
+        addTeardownBlock { SettingsManager.shared.checkForUpdatesAutomatically = wasEnabled }
+    }
+
     func testRunAutomaticCheckIfDueRespectsTheOptOut() {
-        let defaults = UserDefaults(suiteName: "UpdateCheckerTests.optOut")!
-        defaults.removePersistentDomain(forName: "UpdateCheckerTests.optOut")
+        let defaults = scratchDefaults("optOut")
+        let session = CannedUpdateSession(data: releaseJSON(tag: "v9.0.0"), response: httpResponse(200))
         let wasEnabled = SettingsManager.shared.checkForUpdatesAutomatically
         SettingsManager.shared.checkForUpdatesAutomatically = false
         defer { SettingsManager.shared.checkForUpdatesAutomatically = wasEnabled }
 
-        UpdateChecker.runAutomaticCheckIfDue(defaults: defaults)
+        // A canned checker rather than `.shared`, so even a regression in the
+        // opt-out guard can't reach the network from a test run.
+        UpdateChecker.runAutomaticCheckIfDue(checker: makeChecker(session), defaults: defaults)
 
+        XCTAssertTrue(session.requestedURLs.isEmpty, "an opted-out launch must not fetch")
         XCTAssertNil(defaults.object(forKey: UpdateChecker.lastAutomaticCheckKey),
                      "an opted-out launch must not even stamp the throttle")
+    }
+
+    /// The headline launch behavior: one fetch, and the throttle stamped
+    /// *before* the response comes back — so a check that hangs or fails can't
+    /// turn every subsequent launch into another attempt.
+    func testDueLaunchFetchesOnceAndStampsBeforeTheResponse() {
+        let defaults = scratchDefaults("dueLaunch")
+        withAutomaticChecksEnabled()
+        let session = CannedUpdateSession(data: releaseJSON(tag: "v9.0.0"), response: httpResponse(200))
+
+        var stampSeenAtFetchTime: Date?
+        session.onFetch = {
+            stampSeenAtFetchTime = defaults.object(forKey: UpdateChecker.lastAutomaticCheckKey) as? Date
+        }
+
+        let now = Date()
+        UpdateChecker.runAutomaticCheckIfDue(checker: makeChecker(session), defaults: defaults, now: now)
+
+        XCTAssertEqual(session.requestedURLs, [endpoint], "expected exactly one fetch, to the injected endpoint")
+        XCTAssertEqual(stampSeenAtFetchTime, now, "the throttle must be stamped before the request goes out")
+        XCTAssertEqual(defaults.object(forKey: UpdateChecker.lastAutomaticCheckKey) as? Date, now)
+    }
+
+    func testLaunchWithAFreshStampDoesNotFetch() {
+        let defaults = scratchDefaults("notDue")
+        withAutomaticChecksEnabled()
+        let session = CannedUpdateSession(data: releaseJSON(tag: "v9.0.0"), response: httpResponse(200))
+
+        let now = Date()
+        let anHourAgo = now.addingTimeInterval(-3600)
+        defaults.set(anHourAgo, forKey: UpdateChecker.lastAutomaticCheckKey)
+
+        UpdateChecker.runAutomaticCheckIfDue(checker: makeChecker(session), defaults: defaults, now: now)
+
+        XCTAssertTrue(session.requestedURLs.isEmpty, "a check inside the throttle window must not fetch")
+        XCTAssertEqual(defaults.object(forKey: UpdateChecker.lastAutomaticCheckKey) as? Date, anHourAgo,
+                       "a throttled launch must leave the existing stamp alone")
+    }
+
+    func testFailingLaunchCheckStillLeavesTheStamp() {
+        let defaults = scratchDefaults("failingLaunch")
+        withAutomaticChecksEnabled()
+        let session = CannedUpdateSession(error: URLError(.notConnectedToInternet))
+
+        let now = Date()
+        UpdateChecker.runAutomaticCheckIfDue(checker: makeChecker(session), defaults: defaults, now: now)
+
+        XCTAssertEqual(session.requestedURLs.count, 1)
+        XCTAssertEqual(defaults.object(forKey: UpdateChecker.lastAutomaticCheckKey) as? Date, now,
+                       "a failed check must not burn its retry budget on the next launch")
+    }
+
+    /// Guards Finding 1 from regressing, without making a request itself.
+    ///
+    /// The test target is app-hosted, so `applicationDidFinishLaunching` — and
+    /// its `UpdateChecker.runLaunchCheck()` — already ran before this test
+    /// body. If that guard were removed, a launch on a developer machine with
+    /// the opt-in turned on would have moved `shared.status` off `.idle`
+    /// (and fired a real request). Both halves are asserted: the runtime
+    /// lookup the guard is built on, and its observable consequence.
+    ///
+    /// Coupling worth knowing about: this holds only because nothing else in
+    /// the suite calls `UpdateChecker.shared.check()` — every other test
+    /// drives its own injected instance. Keep it that way.
+    func testLaunchCheckIsInertUnderXCTest() {
+        XCTAssertNotNil(NSClassFromString("XCTestCase"),
+                        "the launch guard is built on this lookup succeeding in the test host")
+        XCTAssertEqual(UpdateChecker.shared.status, .idle,
+                       "app-hosted launch must not have started an update check during the test run")
+
+        // Turn the opt-in on so the assertion doesn't quietly depend on this
+        // developer's own setting being off: with it on, the *only* thing
+        // still standing between `runLaunchCheck()` and a real request is the
+        // XCTest guard. Calling it directly is safe precisely because of it.
+        withAutomaticChecksEnabled()
+        UpdateChecker.runLaunchCheck()
+        XCTAssertEqual(UpdateChecker.shared.status, .idle,
+                       "runLaunchCheck must be inert under XCTest even with the opt-in on")
     }
 
     // MARK: - Mac App Store detection

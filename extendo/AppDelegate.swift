@@ -199,8 +199,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Opt-in (default off), at most once a day, and silent: the result
         // only ever appears in Settings > Updates. Returns immediately on Mac
-        // App Store builds. See `UpdateChecker`.
-        UpdateChecker.runAutomaticCheckIfDue()
+        // App Store builds, and under XCTest. See `UpdateChecker`.
+        UpdateChecker.runLaunchCheck()
     }
 
     /// Escape hatch for `hideMenuBarIcon`: with the status item hidden there
