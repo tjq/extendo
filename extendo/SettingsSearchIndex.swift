@@ -221,6 +221,13 @@ enum SettingsSearchIndex {
             englishTitle: "Reset to defaults",
             keywords: ["restore", "factory"]
         ),
+        SettingsSearchEntry(
+            id: "general.importExport",
+            pane: .general,
+            title: { L(.importExportSection) },
+            englishTitle: "Import / export settings",
+            keywords: ["backup", "export", "import", "transfer", "json"]
+        ),
 
         // MARK: Appearance
 

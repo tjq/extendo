@@ -3,6 +3,7 @@ import SwiftUI
 import Carbon
 import CloudKit
 import Combine
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @State private var selectedPane: SettingsPane
@@ -153,6 +154,7 @@ private struct GeneralPane: View {
     @State private var isRecordingPlainTextPaste: Bool = false
     @State private var localMonitor: Any? = nil
     @State private var showingClearHistoryConfirm: Bool = false
+    @State private var importExportError: LocalizedString? = nil
     /// Accessibility trust isn't observable, and granting it happens in
     /// System Settings — so it's sampled here and re-sampled whenever extendo
     /// comes back to the front (i.e. when the user returns from granting it).
@@ -530,6 +532,27 @@ private struct GeneralPane: View {
                     }
                     .settingsSearchAnchor("general.resetDefaults")
                 }
+
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Button(L(.exportSettingsLabel)) {
+                                exportSettings()
+                            }
+                            Button(L(.importSettingsLabel)) {
+                                importSettings()
+                            }
+                        }
+                        if let importExportError {
+                            Text(L(importExportError))
+                                .font(.caption)
+                                .foregroundColor(.red)
+                        }
+                    }
+                    .settingsSearchAnchor("general.importExport")
+                } header: {
+                    Text(L(.importExportSection))
+                }
             }
             .formStyle(.grouped)
             .onDisappear { stopRecording() }
@@ -593,6 +616,35 @@ private struct GeneralPane: View {
         }
         isRecordingPopup = false
         isRecordingPlainTextPaste = false
+    }
+
+    /// Writes `SettingsManager.exportSettings()` to a user-chosen file.
+    /// Cancelling the panel (`url == nil`) is not an error — it just leaves
+    /// any previous `importExportError` on screen from an earlier import.
+    private func exportSettings() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "extendo-settings.json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        try? settingsManager.exportSettings().write(to: url)
+    }
+
+    /// Reads a user-chosen file and applies it via
+    /// `SettingsManager.importSettings(from:)`, showing the inline
+    /// `importFailed` message (idiom shared with `BlocklistPane`'s
+    /// content-pattern row) when the file can't be read or doesn't parse as
+    /// a settings export. A successful import clears any earlier error.
+    private func importSettings() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let data = try? Data(contentsOf: url), settingsManager.importSettings(from: data) else {
+            importExportError = .importFailed
+            return
+        }
+        importExportError = nil
     }
 }
 

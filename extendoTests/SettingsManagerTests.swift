@@ -986,4 +986,117 @@ final class SettingsManagerTests: XCTestCase {
         sut.resetToDefaults()
         XCTAssertNil(sut.languageOverride)
     }
+
+    // MARK: - Import / export
+
+    func testExportImportRoundTrip() {
+        sut.maxHistoryCount = 321
+        sut.historyRetentionPeriod = .week
+        sut.popupThemePreset = .custom
+        sut.neverCaptureSensitive = true
+        sut.popupFontSize = 15
+        sut.ignoredContentPatterns = ["\\d{16}"]
+        sut.languageOverride = "fr"
+        sut.updatePopupShortcut(keyCode: 96, keyName: "F5")
+        sut.updatePlainTextPasteShortcut(keyCode: 97, keyName: "F6")
+        sut.updateShortcut(at: 0, keyCode: 0, keyName: "A")
+
+        let data = sut.exportSettings()
+        sut.resetToDefaults()
+
+        // Sanity: resetToDefaults actually cleared what we're about to assert
+        // got restored, so the test can't pass by accident.
+        XCTAssertEqual(sut.maxHistoryCount, SettingsManager.defaultMaxHistoryCount)
+        XCTAssertEqual(sut.historyRetentionPeriod, .forever)
+        XCTAssertEqual(sut.popupThemePreset, .system)
+
+        XCTAssertTrue(sut.importSettings(from: data))
+
+        XCTAssertEqual(sut.maxHistoryCount, 321)
+        XCTAssertEqual(sut.historyRetentionPeriod, .week)
+        XCTAssertEqual(sut.popupThemePreset, .custom)
+        XCTAssertTrue(sut.neverCaptureSensitive)
+        XCTAssertEqual(sut.popupFontSize, 15)
+        XCTAssertEqual(sut.ignoredContentPatterns, ["\\d{16}"])
+        XCTAssertEqual(sut.languageOverride, "fr")
+        XCTAssertEqual(sut.popupShortcut, KeyboardShortcut(keyCode: 96, keyName: "F5"))
+        XCTAssertEqual(sut.plainTextPasteShortcut, KeyboardShortcut(keyCode: 97, keyName: "F6"))
+        XCTAssertEqual(sut.shortcuts[0], KeyboardShortcut(keyCode: 0, keyName: "A"))
+    }
+
+    /// `deviceID`, `e2ee.fingerprint` and `isCloudSyncEnabled` are per-device
+    /// state, not preferences, so they must never appear in the exported
+    /// payload — even though a fingerprint happens to be set here.
+    func testExportExcludesDeviceIdentityAndSyncEnrollment() {
+        sut.isCloudSyncEnabled = true
+        sut.e2eeKeyFingerprint = "ABCD-1234"
+
+        let data = sut.exportSettings()
+        let root = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+        let settings = root["settings"] as! [String: Any]
+
+        XCTAssertNil(settings["deviceID"])
+        XCTAssertNil(settings["e2ee.fingerprint"])
+        XCTAssertNil(settings["isCloudSyncEnabled"])
+
+        sut.isCloudSyncEnabled = false
+        sut.e2eeKeyFingerprint = nil
+    }
+
+    func testImportGarbageReturnsFalseAndChangesNothing() {
+        sut.maxHistoryCount = 111
+        let before = sut.exportSettings()
+
+        let accepted = sut.importSettings(from: "not json at all".data(using: .utf8)!)
+
+        XCTAssertFalse(accepted)
+        XCTAssertEqual(sut.maxHistoryCount, 111)
+        XCTAssertEqual(sut.exportSettings(), before)
+    }
+
+    func testImportUnknownKeyIsIgnoredSilently() {
+        let payload: [String: Any] = [
+            "formatVersion": SettingsManager.settingsFormatVersion,
+            "settings": [
+                "maxHistoryCount": 250,
+                "someFutureSettingThisBuildDoesNotKnowAbout": "surprise",
+            ],
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: payload)
+
+        XCTAssertTrue(sut.importSettings(from: data))
+        XCTAssertEqual(sut.maxHistoryCount, 250)
+    }
+
+    func testImportWrongFormatVersionRejected() {
+        sut.maxHistoryCount = 111
+        let payload: [String: Any] = [
+            "formatVersion": SettingsManager.settingsFormatVersion + 1,
+            "settings": ["maxHistoryCount": 999],
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: payload)
+
+        XCTAssertFalse(sut.importSettings(from: data))
+        XCTAssertEqual(sut.maxHistoryCount, 111)
+    }
+
+    /// Even a payload that includes the excluded keys must not let them
+    /// through — there is simply no read path for them in `importSettings`.
+    func testImportNeverAppliesExcludedKeys() {
+        let originalDeviceID = sut.deviceID
+        let payload: [String: Any] = [
+            "formatVersion": SettingsManager.settingsFormatVersion,
+            "settings": [
+                "deviceID": "hostile-device-id",
+                "e2ee.fingerprint": "hostile-fingerprint",
+                "isCloudSyncEnabled": true,
+            ],
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: payload)
+
+        XCTAssertTrue(sut.importSettings(from: data))
+        XCTAssertEqual(sut.deviceID, originalDeviceID)
+        XCTAssertNil(sut.e2eeKeyFingerprint)
+        XCTAssertFalse(sut.isCloudSyncEnabled)
+    }
 }

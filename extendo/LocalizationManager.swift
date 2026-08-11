@@ -224,6 +224,12 @@ enum LocalizedString: String, CaseIterable {
     case soundOnCopyLabel
     case languageLabel
     case languageSystem
+
+    // Settings import/export
+    case importExportSection
+    case exportSettingsLabel
+    case importSettingsLabel
+    case importFailed
 }
 
 struct LocaleInfo: Hashable {
@@ -426,7 +432,11 @@ class LocalizationManager {
                 .closeAfterPasteCaption: "Turn off to keep the popup open and paste several items in a row.",
                 .soundOnCopyLabel: "Play sound on copy",
                 .languageLabel: "Language",
-                .languageSystem: "System"
+                .languageSystem: "System",
+                .importExportSection: "Backup",
+                .exportSettingsLabel: "Export Settings…",
+                .importSettingsLabel: "Import Settings…",
+                .importFailed: "Couldn't read that settings file."
             ],
 
             // Spanish

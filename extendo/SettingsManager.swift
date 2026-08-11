@@ -262,6 +262,14 @@ public class SettingsManager: ObservableObject {
     public static let minPopupTitleLineLimit = 1
     public static let maxPopupTitleLineLimit = 3
 
+    /// `formatVersion` written into `exportSettings()`'s payload and checked
+    /// by `importSettings(from:)`. Bump this — and give `importSettings`
+    /// a migration path for the old value — the day the export shape changes
+    /// in a way older code couldn't read; until then, a mismatch (including
+    /// a file from some hypothetical future version) is rejected outright
+    /// rather than guessed at.
+    public static let settingsFormatVersion = 1
+
     @Published public var shortcuts: [KeyboardShortcut] {
         didSet {
             saveShortcuts()
@@ -1246,6 +1254,241 @@ public class SettingsManager: ObservableObject {
 
     public func removeIgnoredContentPattern(_ pattern: String) {
         ignoredContentPatterns.removeAll { $0 == pattern }
+    }
+
+    // MARK: - Import / export
+
+    /// Serializes every user-facing preference to
+    /// `["formatVersion": settingsFormatVersion, "settings": [key: value]]`,
+    /// keyed by the same names `UserDefaults` uses internally so a round-trip
+    /// through `importSettings(from:)` is a straight lookup. Deliberately
+    /// excludes `deviceID`, `e2eeKeyFingerprint` (key material's home is
+    /// `CryptoVault`/Keychain, not a JSON file) and `isCloudSyncEnabled`
+    /// (per-device enrollment state, not a preference to carry between
+    /// Macs). Shortcuts are included — they're ordinary preferences — encoded
+    /// as plain `{"keyCode": _, "keyName": _}` objects (or `null` when unset)
+    /// rather than the opaque `Data` blobs `UserDefaults` stores them as, so
+    /// the exported file stays human-readable.
+    public func exportSettings() -> Data {
+        func shortcutJSON(_ shortcut: KeyboardShortcut?) -> Any {
+            guard let shortcut else { return NSNull() }
+            return ["keyCode": shortcut.keyCode, "keyName": shortcut.keyName]
+        }
+
+        var settings: [String: Any] = [:]
+        settings[shortcutsKey] = shortcuts.map { ["keyCode": $0.keyCode, "keyName": $0.keyName] }
+        settings[popupShortcutKey] = shortcutJSON(popupShortcut)
+        settings[plainTextPasteShortcutKey] = shortcutJSON(plainTextPasteShortcut)
+        settings[maxHistoryCountKey] = maxHistoryCount
+        settings[historyRetentionPeriodKey] = historyRetentionPeriod.rawValue
+        settings[sensitiveItemLifetimeKey] = sensitiveItemLifetime.rawValue
+        settings[neverCaptureSensitiveKey] = neverCaptureSensitive
+        settings[clearHistoryOnQuitKey] = clearHistoryOnQuit
+        settings[captureImagesKey] = captureImages
+        settings[captureFilesKey] = captureFiles
+        settings[captureRichTextKey] = captureRichText
+        settings[maxItemBytesKey] = maxItemBytes
+        settings[popupScreenPositionKey] = popupScreenPosition.rawValue
+        settings[popupTargetDisplayKey] = popupTargetDisplay.rawValue
+        settings[closePopupAfterPasteKey] = closePopupAfterPaste
+        settings[popupFontSizeKey] = popupFontSize
+        settings[popupIconSizeKey] = popupIconSize
+        settings[ignoredBundleIdentifiersKey] = Array(ignoredBundleIdentifiers)
+        settings[ignoredContentPatternsKey] = ignoredContentPatterns
+        settings[isMonitoringEnabledKey] = isMonitoringEnabled
+        settings[clipboardCheckIntervalKey] = clipboardCheckInterval
+        settings[syncSensitiveItemsKey] = syncSensitiveItems
+        settings[popupThemePresetKey] = popupThemePreset.rawValue
+        settings[popupCustomColorHexKey] = popupCustomColorHex
+        settings[popupRoundedCornersKey] = popupRoundedCorners
+        settings[popupHighlightColorHexKey] = popupHighlightColorHex ?? NSNull()
+        settings[popupTextColorHexKey] = popupTextColorHex ?? NSNull()
+        settings[popupShowsRichTextKey] = popupShowsRichText
+        settings[popupShowsSourceIconsKey] = popupShowsSourceIcons
+        settings[popupTitleLineLimitKey] = popupTitleLineLimit
+        settings[popupShowsTimestampsKey] = popupShowsTimestamps
+        settings[popupShowsHintChipsKey] = popupShowsHintChips
+        settings[menuBarIconStyleKey] = menuBarIconStyle.rawValue
+        settings[hideMenuBarIconKey] = hideMenuBarIcon
+        settings[autoPasteEnabledKey] = autoPasteEnabled
+        settings[pasteAsPlainTextByDefaultKey] = pasteAsPlainTextByDefault
+        settings[trimWhitespaceOnPasteKey] = trimWhitespaceOnPaste
+        settings[stripTrackingParamsOnPasteKey] = stripTrackingParamsOnPaste
+        settings[popupFuzzySearchKey] = popupFuzzySearch
+        settings[playSoundOnCopyKey] = playSoundOnCopy
+        settings[languageOverrideKey] = languageOverride ?? NSNull()
+
+        let payload: [String: Any] = [
+            "formatVersion": Self.settingsFormatVersion,
+            "settings": settings,
+        ]
+        // The payload is built entirely from JSON-legal leaves (String, Int,
+        // Double, Bool, Array, Dictionary, NSNull) above, so serialization
+        // only fails if that invariant is ever broken — falling back to an
+        // empty `Data` rather than an empty JSON object so a caller can't
+        // mistake it for "no settings were customized".
+        return (try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])) ?? Data()
+    }
+
+    /// Applies a payload produced by `exportSettings()`. Returns `false` —
+    /// without touching a single property — if `data` isn't valid JSON, isn't
+    /// shaped like `["formatVersion": _, "settings": _]`, or carries a
+    /// `formatVersion` other than `settingsFormatVersion`; an unrecognized
+    /// key inside `settings` is ignored rather than treated as a failure, so
+    /// a file exported by a newer build still imports cleanly on this one.
+    /// `deviceID`, `e2eeKeyFingerprint` and `isCloudSyncEnabled` are never
+    /// read from the payload even if a hand-edited file includes them —
+    /// there's simply no code path here that looks them up.
+    ///
+    /// Every value that *is* recognized is applied through the matching
+    /// `@Published` setter (or, for the popup/plain-text shortcuts, their
+    /// collision-guarded `update…` methods) rather than written to
+    /// `UserDefaults` directly, so the usual clamps, hex validation and
+    /// change notifications all fire exactly as if the user had edited the
+    /// setting by hand.
+    ///
+    /// Shortcut application order matters: `updatePopupShortcut` and
+    /// `updatePlainTextPasteShortcut` each reject a `keyCode` already claimed
+    /// by *current* state, and importing is exactly the case where current
+    /// state is stale (about to be replaced) rather than a real conflict. To
+    /// avoid that, when the file touches either optional shortcut both are
+    /// cleared first, then the numeric slots are applied (a direct property
+    /// assignment — unguarded, so slot order doesn't matter), then the popup
+    /// shortcut, then the plain-text shortcut last — so each guard only ever
+    /// sees the *incoming* data, and a genuine collision within the file
+    /// itself (not against anything pre-import) is what causes a field to be
+    /// dropped.
+    @discardableResult
+    public func importSettings(from data: Data) -> Bool {
+        guard let raw = try? JSONSerialization.jsonObject(with: data),
+              let root = raw as? [String: Any],
+              let formatVersion = (root["formatVersion"] as? NSNumber)?.intValue,
+              formatVersion == Self.settingsFormatVersion,
+              let settings = root["settings"] as? [String: Any] else {
+            return false
+        }
+
+        func stringValue(_ key: String) -> String? {
+            settings[key] as? String
+        }
+        /// `nil` (outer) = key absent or malformed, so leave the current
+        /// value untouched; `.some(nil)` = key present as JSON `null`, an
+        /// explicit "clear this".
+        func optionalStringValue(_ key: String) -> String?? {
+            guard let raw = settings[key] else { return nil }
+            if raw is NSNull { return .some(nil) }
+            guard let str = raw as? String else { return nil }
+            return .some(str)
+        }
+        func intValue(_ key: String) -> Int? {
+            (settings[key] as? NSNumber)?.intValue
+        }
+        func doubleValue(_ key: String) -> Double? {
+            (settings[key] as? NSNumber)?.doubleValue
+        }
+        func boolValue(_ key: String) -> Bool? {
+            (settings[key] as? NSNumber)?.boolValue
+        }
+        func stringArrayValue(_ key: String) -> [String]? {
+            settings[key] as? [String]
+        }
+        /// Same absent/`null`/malformed-vs-present convention as
+        /// `optionalStringValue`, decoding a `{"keyCode": _, "keyName": _}`
+        /// object into a `KeyboardShortcut`.
+        func shortcutValue(_ key: String) -> KeyboardShortcut?? {
+            guard let raw = settings[key] else { return nil }
+            if raw is NSNull { return .some(nil) }
+            guard let dict = raw as? [String: Any],
+                  let keyCode = (dict["keyCode"] as? NSNumber)?.int64Value,
+                  let keyName = dict["keyName"] as? String else {
+                return nil
+            }
+            return .some(KeyboardShortcut(keyCode: keyCode, keyName: keyName))
+        }
+
+        if let v = intValue(maxHistoryCountKey) { maxHistoryCount = v }
+        if let raw = stringValue(historyRetentionPeriodKey), let v = HistoryRetentionPeriod(rawValue: raw) {
+            historyRetentionPeriod = v
+        }
+        if let raw = stringValue(sensitiveItemLifetimeKey), let v = SensitiveItemLifetime(rawValue: raw) {
+            sensitiveItemLifetime = v
+        }
+        if let v = boolValue(neverCaptureSensitiveKey) { neverCaptureSensitive = v }
+        if let v = boolValue(clearHistoryOnQuitKey) { clearHistoryOnQuit = v }
+        if let v = boolValue(captureImagesKey) { captureImages = v }
+        if let v = boolValue(captureFilesKey) { captureFiles = v }
+        if let v = boolValue(captureRichTextKey) { captureRichText = v }
+        if let v = intValue(maxItemBytesKey) { maxItemBytes = v }
+        if let raw = stringValue(popupScreenPositionKey), let v = PopupScreenPosition(rawValue: raw) {
+            popupScreenPosition = v
+        }
+        if let raw = stringValue(popupTargetDisplayKey), let v = PopupTargetDisplay(rawValue: raw) {
+            popupTargetDisplay = v
+        }
+        if let v = boolValue(closePopupAfterPasteKey) { closePopupAfterPaste = v }
+        if let v = doubleValue(popupFontSizeKey) { popupFontSize = v }
+        if let v = doubleValue(popupIconSizeKey) { popupIconSize = v }
+        if let v = stringArrayValue(ignoredBundleIdentifiersKey) { ignoredBundleIdentifiers = Set(v) }
+        if let v = stringArrayValue(ignoredContentPatternsKey) { ignoredContentPatterns = v }
+        if let v = boolValue(isMonitoringEnabledKey) { isMonitoringEnabled = v }
+        if let v = doubleValue(clipboardCheckIntervalKey) { clipboardCheckInterval = v }
+        if let v = boolValue(syncSensitiveItemsKey) { syncSensitiveItems = v }
+        if let raw = stringValue(popupThemePresetKey), let v = PopupThemePreset(rawValue: raw) {
+            popupThemePreset = v
+        }
+        if let v = stringValue(popupCustomColorHexKey) { popupCustomColorHex = v }
+        if let v = boolValue(popupRoundedCornersKey) { popupRoundedCorners = v }
+        if let v = optionalStringValue(popupHighlightColorHexKey) { popupHighlightColorHex = v }
+        if let v = optionalStringValue(popupTextColorHexKey) { popupTextColorHex = v }
+        if let v = boolValue(popupShowsRichTextKey) { popupShowsRichText = v }
+        if let v = boolValue(popupShowsSourceIconsKey) { popupShowsSourceIcons = v }
+        if let v = intValue(popupTitleLineLimitKey) { popupTitleLineLimit = v }
+        if let v = boolValue(popupShowsTimestampsKey) { popupShowsTimestamps = v }
+        if let v = boolValue(popupShowsHintChipsKey) { popupShowsHintChips = v }
+        if let raw = stringValue(menuBarIconStyleKey), let v = MenuBarIconStyle(rawValue: raw) {
+            menuBarIconStyle = v
+        }
+        if let v = boolValue(hideMenuBarIconKey) { hideMenuBarIcon = v }
+        if let v = boolValue(autoPasteEnabledKey) { autoPasteEnabled = v }
+        if let v = boolValue(pasteAsPlainTextByDefaultKey) { pasteAsPlainTextByDefault = v }
+        if let v = boolValue(trimWhitespaceOnPasteKey) { trimWhitespaceOnPaste = v }
+        if let v = boolValue(stripTrackingParamsOnPasteKey) { stripTrackingParamsOnPaste = v }
+        if let v = boolValue(popupFuzzySearchKey) { popupFuzzySearch = v }
+        if let v = boolValue(playSoundOnCopyKey) { playSoundOnCopy = v }
+        if let v = optionalStringValue(languageOverrideKey) { languageOverride = v }
+
+        // Shortcuts last, in the order documented above: clear both optional
+        // shortcuts before reapplying anything, so the collision guards below
+        // only ever see this file's own data.
+        let popupValue = shortcutValue(popupShortcutKey)
+        let plainTextValue = shortcutValue(plainTextPasteShortcutKey)
+        if popupValue != nil || plainTextValue != nil {
+            popupShortcut = nil
+            plainTextPasteShortcut = nil
+        }
+        if let decoded = settings[shortcutsKey] as? [[String: Any]] {
+            let parsed = decoded.compactMap { dict -> KeyboardShortcut? in
+                guard let keyCode = (dict["keyCode"] as? NSNumber)?.int64Value,
+                      let keyName = dict["keyName"] as? String else {
+                    return nil
+                }
+                return KeyboardShortcut(keyCode: keyCode, keyName: keyName)
+            }
+            // Only apply a fully-decoded set of the expected size — a
+            // partially-malformed array would otherwise silently shrink the
+            // slot count below what `loadShortcuts()` requires.
+            if parsed.count == decoded.count && parsed.count == KeyboardShortcut.defaultShortcuts.count {
+                shortcuts = parsed
+            }
+        }
+        if let popupValue, let shortcut = popupValue {
+            updatePopupShortcut(keyCode: shortcut.keyCode, keyName: shortcut.keyName)
+        }
+        if let plainTextValue, let shortcut = plainTextValue {
+            updatePlainTextPasteShortcut(keyCode: shortcut.keyCode, keyName: shortcut.keyName)
+        }
+
+        return true
     }
 }
 

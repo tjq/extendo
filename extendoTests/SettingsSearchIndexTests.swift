@@ -48,7 +48,8 @@ final class SettingsSearchIndexTests: XCTestCase {
         // appearance.hintChips — see Tier 3 task-2-report.md.
         // Raised 48->50 for general.soundOnCopy / general.language — see
         // Tier 3 task-3-report.md.
-        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 50)
+        // Raised 50->51 for general.importExport — see Tier 3 task-4-report.md.
+        XCTAssertGreaterThanOrEqual(SettingsSearchIndex.entries.count, 51)
     }
 }
 #endif // os(macOS)
