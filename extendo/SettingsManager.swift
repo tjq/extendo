@@ -1288,6 +1288,7 @@ public class SettingsManager: ObservableObject {
         settings[captureFilesKey] = captureFiles
         settings[captureRichTextKey] = captureRichText
         settings[maxItemBytesKey] = maxItemBytes
+        settings[popupPageSizeKey] = popupPageSize
         settings[popupScreenPositionKey] = popupScreenPosition.rawValue
         settings[popupTargetDisplayKey] = popupTargetDisplay.rawValue
         settings[closePopupAfterPasteKey] = closePopupAfterPaste
@@ -1351,13 +1352,17 @@ public class SettingsManager: ObservableObject {
     /// `updatePlainTextPasteShortcut` each reject a `keyCode` already claimed
     /// by *current* state, and importing is exactly the case where current
     /// state is stale (about to be replaced) rather than a real conflict. To
-    /// avoid that, when the file touches either optional shortcut both are
-    /// cleared first, then the numeric slots are applied (a direct property
-    /// assignment — unguarded, so slot order doesn't matter), then the popup
-    /// shortcut, then the plain-text shortcut last — so each guard only ever
-    /// sees the *incoming* data, and a genuine collision within the file
-    /// itself (not against anything pre-import) is what causes a field to be
-    /// dropped.
+    /// avoid that without also erasing a shortcut the file doesn't mention,
+    /// only the optional shortcut(s) actually present in the file are
+    /// cleared first (an absent key must stay untouched, same as every other
+    /// field); then the numeric slots are applied (a direct property
+    /// assignment — unguarded, so slot order doesn't matter); then the popup
+    /// shortcut, then the plain-text shortcut last. So a file that touches
+    /// only one optional shortcut leaves the other one's current value
+    /// exactly as it was, and a collision against that untouched value is a
+    /// *real* conflict — the guard correctly rejects it. A file that touches
+    /// both — even one that swaps their keycodes — clears both first, so
+    /// each guard only ever sees the incoming data, not stale state.
     @discardableResult
     public func importSettings(from data: Data) -> Bool {
         guard let raw = try? JSONSerialization.jsonObject(with: data),
@@ -1419,6 +1424,7 @@ public class SettingsManager: ObservableObject {
         if let v = boolValue(captureFilesKey) { captureFiles = v }
         if let v = boolValue(captureRichTextKey) { captureRichText = v }
         if let v = intValue(maxItemBytesKey) { maxItemBytes = v }
+        if let v = intValue(popupPageSizeKey) { popupPageSize = v }
         if let raw = stringValue(popupScreenPositionKey), let v = PopupScreenPosition(rawValue: raw) {
             popupScreenPosition = v
         }
@@ -1457,13 +1463,25 @@ public class SettingsManager: ObservableObject {
         if let v = boolValue(playSoundOnCopyKey) { playSoundOnCopy = v }
         if let v = optionalStringValue(languageOverrideKey) { languageOverride = v }
 
-        // Shortcuts last, in the order documented above: clear both optional
-        // shortcuts before reapplying anything, so the collision guards below
-        // only ever see this file's own data.
+        // Shortcuts last, in the order documented above: clear only the
+        // optional shortcut(s) the file actually touches — clearing the
+        // *other* one too (whenever either key was present) was the bug this
+        // replaced: a file specifying only `plainTextPasteShortcut` would
+        // wipe `popupShortcut` even though `popupShortcut` wasn't present in
+        // the file, breaking the "absent key = untouched" convention every
+        // other field follows. Clearing just the field(s) about to be
+        // reapplied still dodges *false* collisions (the guard would
+        // otherwise reject the incoming value because it collides with its
+        // own current, about-to-be-replaced value) while leaving an
+        // untouched shortcut's guard check meaningful: if the file's one
+        // touched shortcut collides with the other, genuinely-untouched one,
+        // that's a real conflict and `update…Shortcut` correctly rejects it.
         let popupValue = shortcutValue(popupShortcutKey)
         let plainTextValue = shortcutValue(plainTextPasteShortcutKey)
-        if popupValue != nil || plainTextValue != nil {
+        if popupValue != nil {
             popupShortcut = nil
+        }
+        if plainTextValue != nil {
             plainTextPasteShortcut = nil
         }
         if let decoded = settings[shortcutsKey] as? [[String: Any]] {

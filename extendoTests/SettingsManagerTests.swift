@@ -995,6 +995,7 @@ final class SettingsManagerTests: XCTestCase {
         sut.popupThemePreset = .custom
         sut.neverCaptureSensitive = true
         sut.popupFontSize = 15
+        sut.popupPageSize = 7
         sut.ignoredContentPatterns = ["\\d{16}"]
         sut.languageOverride = "fr"
         sut.updatePopupShortcut(keyCode: 96, keyName: "F5")
@@ -1017,6 +1018,7 @@ final class SettingsManagerTests: XCTestCase {
         XCTAssertEqual(sut.popupThemePreset, .custom)
         XCTAssertTrue(sut.neverCaptureSensitive)
         XCTAssertEqual(sut.popupFontSize, 15)
+        XCTAssertEqual(sut.popupPageSize, 7)
         XCTAssertEqual(sut.ignoredContentPatterns, ["\\d{16}"])
         XCTAssertEqual(sut.languageOverride, "fr")
         XCTAssertEqual(sut.popupShortcut, KeyboardShortcut(keyCode: 96, keyName: "F5"))
@@ -1098,5 +1100,67 @@ final class SettingsManagerTests: XCTestCase {
         XCTAssertEqual(sut.deviceID, originalDeviceID)
         XCTAssertNil(sut.e2eeKeyFingerprint)
         XCTAssertFalse(sut.isCloudSyncEnabled)
+    }
+
+    /// A file that only mentions `plainTextPasteShortcut` must leave
+    /// `popupShortcut` exactly as it was — an absent key means "don't touch
+    /// this field", same convention every other setting follows. Regression
+    /// for a bug where importing found *either* optional shortcut present
+    /// and cleared *both* before reapplying only the one that was there.
+    func testImportPlainTextOnlyLeavesPopupUntouched() {
+        sut.updatePopupShortcut(keyCode: 50, keyName: "X")
+        let payload: [String: Any] = [
+            "formatVersion": SettingsManager.settingsFormatVersion,
+            "settings": [
+                "plainTextPasteShortcut": ["keyCode": 60, "keyName": "Y"],
+            ],
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: payload)
+
+        XCTAssertTrue(sut.importSettings(from: data))
+
+        XCTAssertEqual(sut.popupShortcut, KeyboardShortcut(keyCode: 50, keyName: "X"))
+        XCTAssertEqual(sut.plainTextPasteShortcut, KeyboardShortcut(keyCode: 60, keyName: "Y"))
+    }
+
+    /// Symmetric to `testImportPlainTextOnlyLeavesPopupUntouched`: a file
+    /// that only mentions `popupShortcut` must leave `plainTextPasteShortcut`
+    /// untouched.
+    func testImportPopupOnlyLeavesPlainTextUntouched() {
+        sut.updatePlainTextPasteShortcut(keyCode: 61, keyName: "Z")
+        let payload: [String: Any] = [
+            "formatVersion": SettingsManager.settingsFormatVersion,
+            "settings": [
+                "popupShortcut": ["keyCode": 51, "keyName": "W"],
+            ],
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: payload)
+
+        XCTAssertTrue(sut.importSettings(from: data))
+
+        XCTAssertEqual(sut.plainTextPasteShortcut, KeyboardShortcut(keyCode: 61, keyName: "Z"))
+        XCTAssertEqual(sut.popupShortcut, KeyboardShortcut(keyCode: 51, keyName: "W"))
+    }
+
+    /// The order-sensitive case: a file that swaps the two optional
+    /// shortcuts' keycodes (the new popup keycode is the *old* plain-text
+    /// keycode, and vice versa) must apply both, not have the second
+    /// assignment rejected as a false collision against the first.
+    func testImportBothShortcutsSwappingKeyCodesAppliesBoth() {
+        sut.updatePopupShortcut(keyCode: 70, keyName: "P")
+        sut.updatePlainTextPasteShortcut(keyCode: 71, keyName: "T")
+        let payload: [String: Any] = [
+            "formatVersion": SettingsManager.settingsFormatVersion,
+            "settings": [
+                "popupShortcut": ["keyCode": 71, "keyName": "T"],
+                "plainTextPasteShortcut": ["keyCode": 70, "keyName": "P"],
+            ],
+        ]
+        let data = try! JSONSerialization.data(withJSONObject: payload)
+
+        XCTAssertTrue(sut.importSettings(from: data))
+
+        XCTAssertEqual(sut.popupShortcut, KeyboardShortcut(keyCode: 71, keyName: "T"))
+        XCTAssertEqual(sut.plainTextPasteShortcut, KeyboardShortcut(keyCode: 70, keyName: "P"))
     }
 }
