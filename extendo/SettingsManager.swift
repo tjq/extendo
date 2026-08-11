@@ -714,7 +714,11 @@ public class SettingsManager: ObservableObject {
     /// with no dictionary in `LocalizationManager` isn't validated or
     /// rejected here; its per-key English fallback absorbs that. Posts
     /// `.languageDidChange` so already-drawn UI observing that notification
-    /// knows to re-render — see `SettingsView`'s `refreshToken` idiom.
+    /// knows to re-render — see `SettingsView`'s `refreshToken` idiom. Skips
+    /// the post when the new value equals the old one (e.g. `resetToDefaults()`
+    /// or an import that doesn't touch the language), since a full Settings
+    /// re-render tears down transient pane `@State` like a mid-recording
+    /// shortcut for no actual change.
     @Published public var languageOverride: String? {
         didSet {
             if let value = languageOverride {
@@ -722,6 +726,7 @@ public class SettingsManager: ObservableObject {
             } else {
                 UserDefaults.standard.removeObject(forKey: languageOverrideKey)
             }
+            guard oldValue != languageOverride else { return }
             NotificationCenter.default.post(name: .languageDidChange, object: nil)
         }
     }
@@ -1284,7 +1289,11 @@ public class SettingsManager: ObservableObject {
     /// excludes `deviceID`, `e2eeKeyFingerprint` (key material's home is
     /// `CryptoVault`/Keychain, not a JSON file) and `isCloudSyncEnabled`
     /// (per-device enrollment state, not a preference to carry between
-    /// Macs). Shortcuts are included — they're ordinary preferences — encoded
+    /// Macs). Launch-at-login is likewise absent — it's owned by
+    /// `SMAppService`'s own registration state, not a `UserDefaults` key, so
+    /// there's nothing here to serialize; importing a settings file never
+    /// changes whether extendo launches at login. Shortcuts are included —
+    /// they're ordinary preferences — encoded
     /// as plain `{"keyCode": _, "keyName": _}` objects (or `null` when unset)
     /// rather than the opaque `Data` blobs `UserDefaults` stores them as, so
     /// the exported file stays human-readable.

@@ -39,6 +39,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Global hotkey to paste the latest item as plain text** — a second
   hotkey alongside the popup shortcut and the ⌘⌥-digit quick-paste slots,
   with the same collision guard against reusing a claimed chord.
+- **Close popup after paste** toggle — turn it off to keep the popup open
+  and paste several items in a row instead of it dismissing after each one.
+- **Popup target-display setting**, choosing which screen the
+  hotkey-summoned popup opens on (the screen with the mouse pointer, the
+  screen with the active window, or a specific display) alongside the
+  existing corner-position setting.
+- **Preview line count.** Settings > Appearance can set the popup row's
+  title to wrap 1–3 lines instead of always truncating to one, for previewing
+  more of a long item at a glance.
+- **Timestamp toggle**, showing (or hiding) each row's relative copy time
+  in the popup's meta line.
+- **Keyboard-hint toggle**, hiding the footer's shortcut chips for a
+  cleaner popup once they're memorized.
+- **Play sound on copy** toggle — a short system sound plays when a
+  genuinely new clipboard item lands (not when a repeat copy just refreshes
+  an existing item to the top).
+- **Language override.** Settings can pin the app's UI language instead of
+  following the system locale; unsupported languages fall back to English
+  per string.
+- **Settings import/export**, serializing every user-facing preference to
+  a human-readable JSON file and back, for backing up or moving settings to
+  another Mac.
+- **Update check for non-App Store builds**, asking GitHub for the latest
+  release at most once a day. Default **off** — this is the app's only
+  non-iCloud network call — with a manual "Check Now" button in Settings.
 
 ## [1.3.0] - 2026-08-08 (macOS build 9)
 

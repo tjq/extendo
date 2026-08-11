@@ -669,15 +669,22 @@ private struct GeneralPane: View {
         isRecordingPlainTextPaste = false
     }
 
-    /// Writes `SettingsManager.exportSettings()` to a user-chosen file.
-    /// Cancelling the panel (`url == nil`) is not an error — it just leaves
-    /// any previous `importExportError` on screen from an earlier import.
+    /// Writes `SettingsManager.exportSettings()` to a user-chosen file,
+    /// showing the inline `exportFailed` message if the write fails (e.g. an
+    /// unwritable destination). Cancelling the panel (`url == nil`) is not an
+    /// error — it just leaves any previous `importExportError` on screen from
+    /// an earlier import or export.
     private func exportSettings() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "extendo-settings.json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? settingsManager.exportSettings().write(to: url)
+        do {
+            try settingsManager.exportSettings().write(to: url)
+            importExportError = nil
+        } catch {
+            importExportError = .exportFailed
+        }
     }
 
     /// Reads a user-chosen file and applies it via

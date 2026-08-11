@@ -987,6 +987,15 @@ final class SettingsManagerTests: XCTestCase {
         XCTAssertNil(sut.languageOverride)
     }
 
+    func testLanguageOverrideSameValueAssignmentDoesNotPostNotification() {
+        sut.languageOverride = "fr"
+
+        let exp = expectation(forNotification: .languageDidChange, object: nil)
+        exp.isInverted = true
+        sut.languageOverride = "fr"
+        wait(for: [exp], timeout: 0.3)
+    }
+
     // MARK: - Import / export
 
     func testExportImportRoundTrip() {

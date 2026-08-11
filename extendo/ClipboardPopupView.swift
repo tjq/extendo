@@ -424,7 +424,7 @@ struct ClipboardItemRow: View {
 
     var body: some View {
         Button(action: onSelect) {
-            HStack(spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
                 leadingIcon
 
                 VStack(alignment: .leading, spacing: 2) {

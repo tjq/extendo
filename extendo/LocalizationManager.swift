@@ -230,6 +230,7 @@ enum LocalizedString: String, CaseIterable {
     case exportSettingsLabel
     case importSettingsLabel
     case importFailed
+    case exportFailed
 
     // Update check (non-App Store builds only)
     case updatesSection
@@ -446,6 +447,7 @@ class LocalizationManager {
                 .exportSettingsLabel: "Export Settings…",
                 .importSettingsLabel: "Import Settings…",
                 .importFailed: "Couldn't read that settings file.",
+                .exportFailed: "Couldn't save the settings file.",
                 .updatesSection: "Updates",
                 .autoUpdateLabel: "Check for updates automatically",
                 .autoUpdateCaption: "Asks GitHub for the latest version number once a day. Nothing is downloaded or installed for you.",
