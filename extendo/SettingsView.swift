@@ -149,6 +149,7 @@ private struct SidebarRow: View {
 private struct GeneralPane: View {
     @ObservedObject private var settingsManager = SettingsManager.shared
     @ObservedObject private var loginItems = LoginItemManager.shared
+    @ObservedObject private var updateChecker = UpdateChecker.shared
     @EnvironmentObject private var highlight: SettingsHighlightState
     @State private var isRecordingPopup: Bool = false
     @State private var isRecordingPlainTextPaste: Bool = false
@@ -553,6 +554,31 @@ private struct GeneralPane: View {
                 } header: {
                     Text(L(.importExportSection))
                 }
+
+                // Mac App Store and TestFlight copies update through the
+                // store, so they never see this section at all — see
+                // `UpdateChecker.isMASBuild`.
+                if !UpdateChecker.isMASBuild {
+                    Section(L(.updatesSection)) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Toggle(L(.autoUpdateLabel), isOn: Binding(
+                                get: { settingsManager.checkForUpdatesAutomatically },
+                                set: { settingsManager.checkForUpdatesAutomatically = $0 }
+                            ))
+                            Text(L(.autoUpdateCaption))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            HStack {
+                                Button(L(.checkNowLabel)) {
+                                    updateChecker.check()
+                                }
+                                .disabled(updateChecker.status == .checking)
+                                updateStatusView
+                            }
+                        }
+                        .settingsSearchAnchor("general.updates")
+                    }
+                }
             }
             .formStyle(.grouped)
             .onDisappear { stopRecording() }
@@ -575,6 +601,31 @@ private struct GeneralPane: View {
                     }
                 }
             }
+        }
+    }
+
+    /// The one place an update-check result ever surfaces — no alerts, no
+    /// notifications. `.idle` renders nothing, so the row is just the button
+    /// until something has actually been checked.
+    @ViewBuilder
+    private var updateStatusView: some View {
+        switch updateChecker.status {
+        case .idle:
+            EmptyView()
+        case .checking:
+            ProgressView()
+                .controlSize(.small)
+        case .upToDate:
+            Text(L(.upToDateStatus))
+                .font(.caption)
+                .foregroundColor(.secondary)
+        case .available(let version, let url):
+            Link(LocalizationManager.shared.string(.updateAvailableStatus, version), destination: url)
+                .font(.caption)
+        case .failed:
+            Text(L(.updateCheckFailed))
+                .font(.caption)
+                .foregroundColor(.secondary)
         }
     }
 

@@ -998,6 +998,7 @@ final class SettingsManagerTests: XCTestCase {
         sut.popupPageSize = 7
         sut.ignoredContentPatterns = ["\\d{16}"]
         sut.languageOverride = "fr"
+        sut.checkForUpdatesAutomatically = true
         sut.updatePopupShortcut(keyCode: 96, keyName: "F5")
         sut.updatePlainTextPasteShortcut(keyCode: 97, keyName: "F6")
         sut.updateShortcut(at: 0, keyCode: 0, keyName: "A")
@@ -1021,6 +1022,7 @@ final class SettingsManagerTests: XCTestCase {
         XCTAssertEqual(sut.popupPageSize, 7)
         XCTAssertEqual(sut.ignoredContentPatterns, ["\\d{16}"])
         XCTAssertEqual(sut.languageOverride, "fr")
+        XCTAssertTrue(sut.checkForUpdatesAutomatically)
         XCTAssertEqual(sut.popupShortcut, KeyboardShortcut(keyCode: 96, keyName: "F5"))
         XCTAssertEqual(sut.plainTextPasteShortcut, KeyboardShortcut(keyCode: 97, keyName: "F6"))
         XCTAssertEqual(sut.shortcuts[0], KeyboardShortcut(keyCode: 0, keyName: "A"))

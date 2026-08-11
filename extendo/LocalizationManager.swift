@@ -230,6 +230,15 @@ enum LocalizedString: String, CaseIterable {
     case exportSettingsLabel
     case importSettingsLabel
     case importFailed
+
+    // Update check (non-App Store builds only)
+    case updatesSection
+    case autoUpdateLabel
+    case autoUpdateCaption
+    case checkNowLabel
+    case upToDateStatus
+    case updateAvailableStatus
+    case updateCheckFailed
 }
 
 struct LocaleInfo: Hashable {
@@ -436,7 +445,17 @@ class LocalizationManager {
                 .importExportSection: "Backup",
                 .exportSettingsLabel: "Export Settings…",
                 .importSettingsLabel: "Import Settings…",
-                .importFailed: "Couldn't read that settings file."
+                .importFailed: "Couldn't read that settings file.",
+                .updatesSection: "Updates",
+                .autoUpdateLabel: "Check for updates automatically",
+                .autoUpdateCaption: "Asks GitHub for the latest version number once a day. Nothing is downloaded or installed for you.",
+                .checkNowLabel: "Check Now",
+                .upToDateStatus: "You're up to date.",
+                // Format string — pass the version via
+                // LocalizationManager.string(_:_:), as the popup's item count
+                // does. See `GeneralPane.updateStatusText`.
+                .updateAvailableStatus: "Version %@ is available",
+                .updateCheckFailed: "Couldn't check for updates."
             ],
 
             // Spanish

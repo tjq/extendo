@@ -196,6 +196,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if CloudSyncEngine.isCloudKitEntitled {
             NSApplication.shared.registerForRemoteNotifications()
         }
+
+        // Opt-in (default off), at most once a day, and silent: the result
+        // only ever appears in Settings > Updates. Returns immediately on Mac
+        // App Store builds. See `UpdateChecker`.
+        UpdateChecker.runAutomaticCheckIfDue()
     }
 
     /// Escape hatch for `hideMenuBarIcon`: with the status item hidden there

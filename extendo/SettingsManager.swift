@@ -220,6 +220,7 @@ public class SettingsManager: ObservableObject {
     private let popupFuzzySearchKey = "popupFuzzySearch"
     private let playSoundOnCopyKey = "playSoundOnCopy"
     private let languageOverrideKey = "languageOverride"
+    private let checkForUpdatesAutomaticallyKey = "checkForUpdatesAutomatically"
 
     public static let defaultMaxHistoryCount = 200
     public static let minHistoryCount = 5
@@ -725,6 +726,17 @@ public class SettingsManager: ObservableObject {
         }
     }
 
+    /// When true, extendo asks GitHub for the newest release at launch — at
+    /// most once a day, and never on Mac App Store builds. Default **off**:
+    /// this is the app's only non-iCloud network call, so it stays something
+    /// the user turns on rather than something they have to find and turn
+    /// off. See `UpdateChecker` for the throttle and the store-build check.
+    @Published public var checkForUpdatesAutomatically: Bool {
+        didSet {
+            UserDefaults.standard.set(checkForUpdatesAutomatically, forKey: checkForUpdatesAutomaticallyKey)
+        }
+    }
+
     /// Stable identifier for this Mac, persisted across launches. Used so a
     /// receiving iOS device can label items "from your MacBook" without
     /// CloudKit telling it which device pushed.
@@ -775,6 +787,7 @@ public class SettingsManager: ObservableObject {
         popupFuzzySearch = SettingsManager.loadPopupFuzzySearch()
         playSoundOnCopy = SettingsManager.loadPlaySoundOnCopy()
         languageOverride = SettingsManager.loadLanguageOverride()
+        checkForUpdatesAutomatically = SettingsManager.loadCheckForUpdatesAutomatically()
         deviceID = SettingsManager.loadOrSeedDeviceID()
     }
 
@@ -1072,6 +1085,11 @@ public class SettingsManager: ObservableObject {
         return UserDefaults.standard.bool(forKey: "playSoundOnCopy")
     }
 
+    private static func loadCheckForUpdatesAutomatically() -> Bool {
+        // Default: off — no network call unless the user asks for one.
+        return UserDefaults.standard.bool(forKey: "checkForUpdatesAutomatically")
+    }
+
     private static func loadLanguageOverride() -> String? {
         return UserDefaults.standard.string(forKey: "languageOverride")
     }
@@ -1153,6 +1171,7 @@ public class SettingsManager: ObservableObject {
         popupFuzzySearch = false
         playSoundOnCopy = false
         languageOverride = nil
+        checkForUpdatesAutomatically = false
         // E2EE state is not reset here: the actual key material lives in
         // CryptoVault (Keychain) and needs an explicit user-confirmed unpair
         // before deletion. Callers that want a hard reset should call
@@ -1318,6 +1337,7 @@ public class SettingsManager: ObservableObject {
         settings[popupFuzzySearchKey] = popupFuzzySearch
         settings[playSoundOnCopyKey] = playSoundOnCopy
         settings[languageOverrideKey] = languageOverride ?? NSNull()
+        settings[checkForUpdatesAutomaticallyKey] = checkForUpdatesAutomatically
 
         let payload: [String: Any] = [
             "formatVersion": Self.settingsFormatVersion,
@@ -1462,6 +1482,7 @@ public class SettingsManager: ObservableObject {
         if let v = boolValue(popupFuzzySearchKey) { popupFuzzySearch = v }
         if let v = boolValue(playSoundOnCopyKey) { playSoundOnCopy = v }
         if let v = optionalStringValue(languageOverrideKey) { languageOverride = v }
+        if let v = boolValue(checkForUpdatesAutomaticallyKey) { checkForUpdatesAutomatically = v }
 
         // Shortcuts last, in the order documented above: clear only the
         // optional shortcut(s) the file actually touches — clearing the

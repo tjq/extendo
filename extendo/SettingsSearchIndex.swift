@@ -228,6 +228,18 @@ enum SettingsSearchIndex {
             englishTitle: "Import / export settings",
             keywords: ["backup", "export", "import", "transfer", "json"]
         ),
+        // Indexed unconditionally even though the row itself is hidden on Mac
+        // App Store builds (`UpdateChecker.isMASBuild`): the index is a static
+        // registry, and a store user searching "update" landing on the General
+        // pane with nothing highlighted is a far smaller wart than making the
+        // whole table runtime-conditional.
+        SettingsSearchEntry(
+            id: "general.updates",
+            pane: .general,
+            title: { L(.updatesSection) },
+            englishTitle: "Updates",
+            keywords: ["update", "version", "new release", "check"]
+        ),
 
         // MARK: Appearance
 
